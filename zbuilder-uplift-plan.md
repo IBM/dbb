@@ -243,49 +243,37 @@ source and is explicitly excluded from the new layout.
 
 ## Sub-Task 2 — zBuilder Build Reference Implementation
 
-**Status:** `[ ] pending`
+**Status:** `[x] done`
 
 ### Intent
 
-Create a clean, community-ready `zBuilder/build/` directory that is a documented adaptation of
-`zBuilder/zbuilder/`. Replace all hardcoded internal values (IP addresses, internal dataset names,
-internal Artifactory URL) with clearly documented placeholders. This directory becomes the canonical
-build configuration reference for the rest of the uplift.
+Populate `zBuilder/build/` with the working build framework configuration from `zBuilder/zbuilder/`.
+Retain existing working configurations (dataset names, GitLab runner config, Artifactory settings) to
+support ongoing testing across the uplift tasks. A subsequent task (Sub-Task 9) will introduce
+placeholders and sanitize values prior to publishing changes.
 
 This sub-task depends on Sub-Task 1 (the `build/` directory is created as part of the new layout).
 
 ### Expected Outcomes
 
-- `zBuilder/build/` exists with all files from `zBuilder/zbuilder/` adapted for community use.
-- All hardcoded internal values are replaced by uppercase placeholder variables with inline comments
-  explaining what to substitute.
-- `Db2Binds.yaml` is included (it exists in the source but is intentionally not included in
-  `Languages.yaml`; this is documented).
+- `zBuilder/build/` exists with all files from `zBuilder/zbuilder/` populated and verified.
+- `Db2Binds.yaml` is included with documentation explaining why it is intentionally not in `Languages.yaml`.
 - `groovy/gitUtilsTask.groovy` is included and its deployment instruction documented.
 - A `README.md` explains the directory layout, how to install the configuration into `$DBB_BUILD`,
-  and how to configure the required placeholders.
-- The `zBuilder/zbuilder/` directory (the internal git repo) is noted as the upstream source in the
-  README but is not itself modified or committed.
+  and the purpose of each file and lifecycle.
+- The `zBuilder/zbuilder/` directory is not modified or committed.
 
 ### Todo List
 
-- [ ] Create `zBuilder/build/` directory structure (as part of Sub-Task 1 reorganization)
-- [ ] Copy and adapt `dbb-build.yaml`: replace hardcoded `db2Conf` path, Artifactory `url` and
-      `repositoryName` with placeholders (e.g. `<ARTIFACTORY_BASE_URL>`,
-      `<APPLICATION>-<REPO_SUFFIX>`); add comments for each placeholder
-- [ ] Copy and adapt `Languages.yaml`: replace all hardcoded dataset values (compiler, CICS, Db2,
-      MQ library DSNs) with placeholder comments; retain the existing commented-out optional dataset
-      blocks
-- [ ] Copy all language YAML files (`Cobol.yaml`, `Assembler.yaml`, `BMS.yaml`, `CPP.yaml`,
-      `CobolTestcase.yaml`, `LinkEdit.yaml`, `PLI.yaml`, `REXX.yaml`, `Transfer.yaml`) verbatim —
-      these contain no internal values
-- [ ] Copy `Db2Binds.yaml` and add a comment explaining it is not included in `Languages.yaml` by
-      design (user-build only; include explicitly in `dbb-app.yaml` if pipeline Db2 bind is required)
-- [ ] Copy `groovy/gitUtilsTask.groovy` verbatim; document that it must be placed in `$DBB_BUILD/groovy/`
-- [ ] Copy `.gitattributes` verbatim
-- [ ] Write `README.md` covering: purpose, how to install to `$DBB_BUILD`, placeholder substitution
-      guide, note on `Db2Binds.yaml`, note on `gitUtilsTask.groovy` placement, note on Nexus variant
-      for `Publish` task
+- [x] Create `zBuilder/build/` directory structure and remove `.gitkeep`
+- [x] Copy all build configuration files (`dbb-build.yaml`, `Languages.yaml`, `Cobol.yaml`,
+      `Assembler.yaml`, `BMS.yaml`, `CPP.yaml`, `CobolTestcase.yaml`, `LinkEdit.yaml`, `PLI.yaml`,
+      `REXX.yaml`, `Transfer.yaml`, `.gitattributes`) to `zBuilder/build/`
+- [x] Copy `Db2Binds.yaml` and add a comment explaining it is not included in `Languages.yaml` by
+      design (user-build only; include explicitly in `dbb-app.yaml` or lifecycle if pipeline Db2 bind is required)
+- [x] Copy `groovy/gitUtilsTask.groovy` and document placement in `$DBB_BUILD/groovy/`
+- [x] Write `zBuilder/build/README.md` covering purpose, installation, configuration files overview,
+      lifecycles, `Db2Binds.yaml` notes, and Publish task options
 
 ### Relevant Context
 
@@ -652,7 +640,7 @@ base class, placed under `zBuilder/extensions/CreateUCDComponentVersion/`.
 
 ---
 
-## Sub-Task 6 — GitLab z/OS-Native Runner Template: Review and Finalize
+## Sub-Task 7 — GitLab z/OS-Native Runner Template: Review and Finalize
 
 **Status:** `[ ] pending`
 
@@ -709,6 +697,8 @@ version. This is the reference template from which other pipeline templates will
 
 ## Sub-Task 8 — Update Root README and Repository Housekeeping
 
+> **Note:** Previously listed as Sub-Task 7 — renumbered to accommodate Sub-Task 7 (GitLab template).
+
 **Status:** `[ ] pending`
 
 ### Intent
@@ -738,3 +728,72 @@ strategy note updated. Clean up any remaining references to zAppBuild in documen
 - [ ] Update `AGENTS.md`: remove retired scripts, add `build.sh`, update `zBuilder/` layout section
 - [ ] Search for any remaining `dbbBuild.sh`, `zBuilder.sh`, `packageBuildOutputs.sh` references
       in documentation files and update them
+
+---
+
+## Sub-Task 9 — Sanitize Internal Values Before Publishing
+
+**Status:** `[ ] pending`
+
+### Intent
+
+This is the **last sub-task before merging `simplify/community-templates` into `main`**. Internal
+environment-specific values that were kept in place throughout development (to keep the configuration
+immediately testable on the internal GitLab) must be replaced with documented placeholders before
+the branch is published to the public community repository.
+
+The values to replace are known precisely from reading the source files during development.
+
+### Values to replace in `zBuilder/build/Languages.yaml`
+
+| Variable name | Current internal value | Placeholder |
+|---|---|---|
+| `MACLIB` | `SYS1.MACLIB` | `<MACLIB>` |
+| `SCEELKED` | `CEE.SCEELKED` | `<SCEELKED>` |
+| `SCEESAMP` | `CEE.SCEESAMP` | `<SCEESAMP>` |
+| `SASMMOD1` | `HLASM.SASMMOD1` | `<SASMMOD1>` |
+| `SIGYCOMP` | `COBOL.V6R4.SIGYCOMP` | `<SIGYCOMP>` |
+| `SDFHMAC` | `CICSTS.V5R4.CICS.SDFHMAC` | `<SDFHMAC>` |
+| `SDFHCOB` | `CICSTS.V5R4.CICS.SDFHCOB` | `<SDFHCOB>` |
+| `SDFHLOAD` | `CICSTS.V5R4.CICS.SDFHLOAD` | `<SDFHLOAD>` |
+| `SDSNLOAD` | `DBC0CFG.DB2.V12.SDSNLOAD` | `<SDSNLOAD>` |
+| `SEQASAMP` | `DEBUG.V17.SEQASAMP` | `<SEQASAMP>` |
+| `SCSQCOBC` | `WMQ.V9R4.SCSQCOBC` | `<SCSQCOBC>` |
+| `SCSQLOAD` | `WMQ.V9R4.SCSQLOAD` | `<SCSQLOAD>` |
+
+Each placeholder line must be accompanied by an inline comment with a generic example, e.g.:
+```yaml
+value: <SIGYCOMP> # COBOL compiler library, e.g. COBOL.V6R1M0.SIGYCOMP
+```
+
+### Values to replace in `zBuilder/build/dbb-build.yaml`
+
+| Location | Current internal value | Replacement |
+|---|---|---|
+| `MetadataInit.db2Conf` | `/var/dbb/config/db2Connection_GitLab.conf` | `<DB2_CONNECTION_CONF> # Absolute path to the Db2 connection configuration file on USS` |
+| `Publish.url` | `http://10.3.20.231:8081/artifactory` | `<ARTIFACTORY_BASE_URL> # e.g. https://artifactory.example.com/artifactory` |
+| `Publish.repositoryName` | `${APPLICATION}-gitlabr-repo-local` | `${APPLICATION}-<REPO_SUFFIX> # Replace <REPO_SUFFIX> with your suffix, e.g. repo-local` |
+
+### Expected Outcomes
+
+- No internal IP addresses, internal hostnames, or environment-specific dataset names remain in
+  any file under `zBuilder/build/`.
+- Every placeholder has an inline comment with a representative example value.
+- `zBuilder/build/README.md` contains a **Configuration** section with a table mapping each
+  placeholder to its description — update or verify this table is current.
+- A final scan of all files under `zBuilder/build/` confirms no remaining internal values.
+
+### Todo List
+
+- [ ] In `zBuilder/build/Languages.yaml`: replace all 12 internal dataset values with `<PLACEHOLDER>` tokens and inline example comments (see table above)
+- [ ] In `zBuilder/build/dbb-build.yaml`: replace `db2Conf` path, Artifactory `url`, and `repositoryName` with placeholders and inline comments (see table above)
+- [ ] Verify `zBuilder/build/README.md` Configuration section accurately lists all placeholders
+- [ ] Scan all files under `zBuilder/build/` for any remaining internal values: `grep -r "CICSTS\|DBC0CFG\|WMQ\|DEBUG\.V17\|HLASM\.\|10\.3\.\|gitlabr" zBuilder/build/`
+- [ ] Commit, push to `gitlab`, and open MR into `simplify/community-templates`
+- [ ] After merge: tag the commit or note it as the publication-ready checkpoint before merging to `main`
+
+### Relevant Context
+
+- `zBuilder/build/Languages.yaml` — all 12 internal values are in the `variables:` block between lines 54–232
+- `zBuilder/build/dbb-build.yaml` — `db2Conf` at line 188, `url` at line 221, `repositoryName` at line 223
+- This sub-task is intentionally deferred to the end — internal values allow the configuration to be tested against the real environment during all preceding sub-tasks
