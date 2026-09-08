@@ -289,7 +289,7 @@ This sub-task depends on Sub-Task 1 (the `build/` directory is created as part o
 
 ## Sub-Task 3 — Simplify Package URL Computation in `wazideploy-generate.sh`
 
-**Status:** `[ ] pending`
+**Status:** `[x] done`
 
 ### Intent
 
@@ -325,7 +325,7 @@ This pattern is sufficient to construct the full URL entirely in bash.
 
 ### Todo List
 
-- [ ] In `packagingUtilities.sh`, replace `computePackageUrl()` with a pure-bash implementation:
+- [x] In `packagingUtilities.sh`, replace `computePackageUrl()` with a pure-bash implementation:
   ```bash
   computePackageUrl() {
       getArtifactRepositoryName
@@ -340,14 +340,14 @@ This pattern is sufficient to construct the full URL entirely in bash.
       fi
   }
   ```
-- [ ] Remove the `artifactRepositoryHelpersScript` variable and its file-existence validation from
-      `computePackageUrl()`
-- [ ] Verify that `artifactRepositoryUrl` is correctly sourced from `pipelineBackend.config`
-      (confirm the config variable name matches what `packagingUtilities.sh` reads)
-- [ ] Update `pipelineBackend.config` if the Artifactory base URL config variable needs
-      renaming or a clarifying comment
-- [ ] Add a comment in `packagingUtilities.sh` documenting the assembled URL pattern for both
-      release and build conventions
+- [x] Remove the `artifactRepositoryHelpersScript` variable and its file-existence validation from
+  `computePackageUrl()`
+- [x] Verify that `artifactRepositoryUrl` is correctly sourced from `pipelineBackend.config`
+  (confirm the config variable name matches what `packagingUtilities.sh` reads)
+- [x] Update `pipelineBackend.config` if the Artifactory base URL config variable needs
+  renaming or a clarifying comment
+- [x] Add a comment in `packagingUtilities.sh` documenting the assembled URL pattern for both
+  release and build conventions
 
 ### Relevant Context
 
