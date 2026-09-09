@@ -182,7 +182,11 @@ computeBuildConfiguration() {
         "PROD" | "MASTER" | "MAIN")
             getBaselineReference
             if [ -z "${Lifecycle}" ]; then
-                Lifecycle="impact"
+                if [ "${PipelineType}" == "release" ]; then
+                    Lifecycle="release"
+                else
+                    Lifecycle="impact"
+                fi
                 Lifecycle="${Lifecycle} --baselineRef ${baselineRef}"
             fi
             if [ "${PipelineType}" == "release" ]; then
@@ -192,6 +196,7 @@ computeBuildConfiguration() {
                 # appending the --debug flag to compile with TEST options
                 # Lifecycle="${Lifecycle} --debug"
             fi
+
 
             ;;
         *)
