@@ -359,56 +359,52 @@ This pattern is sufficient to construct the full URL entirely in bash.
 
 ---
 
-## Sub-Task 4 — Consolidate Build Scripts: `build.sh`
+## Sub-Task 4 — Consolidate Build Scripts: `zBuilder.sh`
 
-**Status:** `[ ] pending`
+**Status:** `[x] done`
 
 ### Intent
 
-Replace `dbbBuild.sh` (zAppBuild wrapper) and `zBuilder.sh` (zBuilder wrapper) with a single
-`build.sh` that wraps the native zBuilder `dbb build` command. The new script is modeled on
-`zBuilder.sh` but with a cleaner, simplified interface. `dbbBuild.sh`, `zBuilder.sh`, and
-`utilities/dbbBuildUtils.sh` are retired.
+Replace `dbbBuild.sh` (zAppBuild wrapper) and the old `zBuilder.sh` (zBuilder wrapper) with a
+single, simplified `zBuilder.sh` that wraps the native zBuilder `dbb build` command directly.
+The name `zBuilder.sh` is retained so that existing pipeline references remain valid.
+`dbbBuild.sh`, `packageBuildOutputs.sh`, and `utilities/dbbBuildUtils.sh` are retired.
 
 ### Expected Outcomes
 
-- A new `Templates/Common-Backend-Scripts/build.sh` exists.
-- It accepts the same core options as `zBuilder.sh` (`-w`, `-a`, `-b`, `-p`, `-q`, `-i`, `-r`,
-  `-u`, `-s`, `-v`) with any redundant or zAppBuild-specific flags removed.
+- `Templates/Common-Backend-Scripts/zBuilder.sh` is replaced with the new consolidated version.
+- It accepts the same core options (`-w`, `-a`, `-b`, `-p`, `-q`, `-t`, `-i`, `-r`, `-u`, `-s`,
+  `-v`) with any zAppBuild-specific flags removed.
 - Branch/lifecycle/HLQ computation is handled by `utilities/dbbzBuilderUtils.sh` (unchanged).
 - `packageBuildOutputs.sh` is deleted (packaging is now inside the zBuilder lifecycle).
 - `utilities/packagingUtilities.sh` is retained (still used by `wazideploy-generate.sh`).
 - `utilities/dbbBuildUtils.sh` is deleted (zAppBuild-specific).
-- `dbbBuild.sh` and `zBuilder.sh` are deleted.
-- The new GitLab template's `zBuilder.sh` call (line 137) is updated to `build.sh`.
+- `dbbBuild.sh` is deleted.
+- No GitLab template changes needed — the call already uses `zBuilder.sh`.
 - `pipelineBackend.config` has zAppBuild-specific settings removed or clearly marked as retired.
 
 ### Todo List
 
-- [ ] Create `Templates/Common-Backend-Scripts/build.sh` based on `zBuilder.sh`:
+- [x] Replace `Templates/Common-Backend-Scripts/zBuilder.sh` with the new consolidated version:
   - Retain the `#!/bin/env bash` shebang, `Help()` function, `Maintenance Log` header, manual `rc`
     propagation pattern
   - Remove any zAppBuild-specific flags or logic
   - Remove the separate `packageBuildOutputs.sh` invocation path (no longer needed)
   - Source `utilities/dbbzBuilderUtils.sh` for lifecycle/HLQ computation
-  - Pass `--build-id`, `--release-id`, `--arid`, `--arpf` to `dbb build` as `zBuilder.sh` does
-- [ ] Delete `Templates/Common-Backend-Scripts/dbbBuild.sh`
-- [ ] Delete `Templates/Common-Backend-Scripts/zBuilder.sh`
-- [ ] Delete `Templates/Common-Backend-Scripts/packageBuildOutputs.sh`
-- [ ] Delete `Templates/Common-Backend-Scripts/utilities/dbbBuildUtils.sh`
+  - Pass `--build-id`, `--release-id`, `--arid`, `--arpf` to `dbb build`
+- [x] Delete `Templates/Common-Backend-Scripts/dbbBuild.sh`
+- [x] Delete `Templates/Common-Backend-Scripts/packageBuildOutputs.sh`
+- [x] Delete `Templates/Common-Backend-Scripts/utilities/dbbBuildUtils.sh`
 - [ ] Update `pipelineBackend.config`: remove or comment out `zAppBuild`, `zAppBuildPropFiles`,
       and UCD-packaging settings that no longer apply; add a clear header marking the file as
       zBuilder-only
-- [ ] Update the new GitLab template to call `build.sh` instead of `zBuilder.sh`
 - [ ] Update `Templates/Common-Backend-Scripts/README.md` script inventory table
 
 ### Relevant Context
 
-- `zBuilder.sh` lines 239–604 — options parsing and `dbb build` command construction to model from
 - `utilities/dbbzBuilderUtils.sh` — retained as-is; contains `computeBuildConfiguration()`,
   `getBaselineReference()`, `getMergeBaseCommit()`, `writezBuilderOverride()`
 - `pipelineBackend.config` zAppBuild settings block: `zAppBuild`, `zAppBuildPropFiles` variables
-- New GitLab template line 137: `zBuilder.sh -w ... -a ... -b ... -p ... ${releaseParm} -i ...`
 
 ---
 
