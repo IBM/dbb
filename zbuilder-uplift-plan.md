@@ -410,7 +410,7 @@ The name `zBuilder.sh` is retained so that existing pipeline references remain v
 
 ## Sub-Task 5 — Baseline Reference Redesign: From `baselineReference.config` to `dbb-app.yaml`
 
-**Status:** `[ ] pending`
+**Status:** `[x] done`
 
 ### Intent
 
@@ -534,32 +534,31 @@ repo — updating `dbb-app.yaml` in that same commit is a natural extension.
   `dbb-app.yaml` in addition to (or instead of) `baselineReference.config`.
 - A reference `dbb-app.yaml` snippet documenting the pattern is added to `zBuilder/build/README.md`.
 
+### Design Decision
+
+The `baselineRef` variable cannot be configured inside `dbb-app.yaml` (no supported attribute).
+The approach adopted is **Option D revised**: a standalone `baselineRef.yaml` file, co-located with
+`dbb-app.yaml` in the application repository (under `application-conf/`). It replaces the flat
+`baselineReference.config` property file with a structured YAML schema that:
+
+- Expresses all long-lived branch baseline refs in a `long-lived-branches:` map
+- Moves `featureBranchBuildBehaviour` from `pipelineBackend.config` into the application repo
+  as `topic-branch-behaviour:`, making it an application-level decision
+- Remains parseable by `grep`/`awk` on z/OS USS (no `yq` required)
+- Is updated by the same `sed`/`iconv`/`chtag`/`git` pipeline flow as before
+
 ### Todo List
 
-- [ ] **Analyse**: Confirm that zBuilder's `select:` condition supports regex or prefix matching on
-      `${BRANCH}` (e.g., `${BRANCH} =~ "release/.*"`) — review zBuilder product documentation or
-      test against `zBuilder/build/dbb-build.yaml` to validate the syntax
-- [ ] **Analyse**: Confirm that a `--baselineRef` CLI argument passed to `dbb build` overrides a
-      `baselineRef` variable defined in `dbb-app.yaml` — verify precedence order
-- [ ] **Design**: Based on analysis, confirm or adjust the Option B recommendation and document
-      the final decision in this plan before implementation
-- [ ] **Implement**: Add `ImpactAnalysis` `baselineRef` `select:` block to
-      `zBuilder/MortgageApplication/dbb-app.yaml` covering `main`, `release/*`, `epic/*` branches
-- [ ] **Implement**: Add `MetadataInit` `mainBuildBranch` `select:` block to
-      `zBuilder/MortgageApplication/dbb-app.yaml` for `hotfix/*` and `feature/epic/*` branches
-      (replaces `writezBuilderOverride()`)
-- [ ] **Implement**: Simplify `utilities/dbbzBuilderUtils.sh`: delete `getBaselineReference()` and
-      `writezBuilderOverride()`; retain only `computeBuildConfiguration()`, `getMergeBaseCommit()`,
-      and `computeSegmentName()`
-- [ ] **Implement**: Update `computeBuildConfiguration()` in `dbbzBuilderUtils.sh`: remove
-      the `baselineReferenceFile` lookup, remove the `writezBuilderOverride` calls; retain only
-      merge-base computation for `feature/*` and `hotfix/*` branches
-- [ ] **Implement**: Remove `baselineReferenceLocation` from `pipelineBackend.config`
-- [ ] **Implement**: Update `3-Create next release version` job in the GitLab template to update
-      `baselineRef` value in `dbb-app.yaml` when a new release tag is created
-- [ ] **Implement**: Remove `baselineReference.config` from `Templates/Common-Backend-Scripts/samples/`
-- [ ] **Document**: Add a `baselineRef` configuration section to `zBuilder/build/README.md`
-      explaining the `select:` pattern and when `build.sh` overrides it
+- [x] Create `Templates/Common-Backend-Scripts/samples/baselineRef.yaml` with YAML schema
+      (replaces `baselineReference.config`)
+- [x] Update `pipelineBackend.config`: point `baselineReferenceLocation` at `baselineRef.yaml`;
+      remove `featureBranchBuildBehaviour` (now owned by `baselineRef.yaml`)
+- [x] Update `utilities/dbbzBuilderUtils.sh`: read `topic-branch-behaviour` from `baselineRef.yaml`;
+      update `getBaselineReference()` to parse YAML key-value syntax
+- [x] Update `computeReleaseVersion.sh`: update `getBaselineReference()` to parse `baselineRef.yaml`
+- [x] Update GitLab `3-Create next release version` job to target `baselineRef.yaml` with
+      updated `sed` patterns matching the YAML `value:` format
+- [x] Remove `baselineReference.config` from `Templates/Common-Backend-Scripts/samples/`
 
 ### Relevant Context
 

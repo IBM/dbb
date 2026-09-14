@@ -153,6 +153,7 @@ SCRIPT_HOME="$(dirname "$0")"
 pipelineConfiguration="${SCRIPT_HOME}/pipelineBackend.config"
 # Utility scripts
 buildUtilities="${SCRIPT_HOME}/utilities/dbbzBuilderUtils.sh"
+baselineRefUtilities="${SCRIPT_HOME}/utilities/baselineRefUtils.sh"
 fetchBuildDependenciesUtilities="${SCRIPT_HOME}/utilities/fetchBuildDependenciesUtils.sh"
 
 #
@@ -231,6 +232,15 @@ if [ $rc -eq 0 ]; then
         echo $ERRMSG
     else
         source $buildUtilities
+    fi
+
+    # Read and import baseline reference utilities
+    if [ ! -f "${baselineRefUtilities}" ]; then
+        rc=8
+        ERRMSG=$PGM": [ERROR] DBB-Build internal utilities (${baselineRefUtilities}) was not found. rc="$rc
+        echo $ERRMSG
+    else
+        source $baselineRefUtilities
     fi
 
     # Read and import fetch build dependencies utilities
