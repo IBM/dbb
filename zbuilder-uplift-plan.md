@@ -576,7 +576,7 @@ The approach adopted is **Option D revised**: a standalone `baselineRef.yaml` fi
 
 ## Sub-Task 6 — Retire and Migrate Pipeline/ Groovy Scripts
 
-**Status:** `[ ] pending`
+**Status:** `[x] complete`
 
 ### Intent
 
@@ -792,3 +792,124 @@ value: <SIGYCOMP> # COBOL compiler library, e.g. COBOL.V6R1M0.SIGYCOMP
 - `zBuilder/build/Languages.yaml` — all 12 internal values are in the `variables:` block between lines 54–232
 - `zBuilder/build/dbb-build.yaml` — `db2Conf` at line 188, `url` at line 221, `repositoryName` at line 223
 - This sub-task is intentionally deferred to the end — internal values allow the configuration to be tested against the real environment during all preceding sub-tasks
+
+---
+
+## Technical Note — Revisit `baselineRefUtils.sh` grep robustness
+
+**Filed after:** Sub-Task 5
+
+The current implementation in `utilities/baselineRefUtils.sh` (and the callers in
+`dbbzBuilderUtils.sh` / `computeReleaseVersion.sh`) uses `grep` to extract baseline ref
+values from `baselineRef.yaml`. It works correctly today and has been tested, but the
+following edge cases are worth hardening in a future pass:
+
+1. **First-occurrence ambiguity** — `grep "^  main:"` returns all matching lines. If
+   `baselineRef.yaml` ever contains a commented-out example that still starts with `  main:`
+   (e.g. a duplicate key by mistake, or a template comment that was left uncommented), the
+   pipeline would silently pick up the wrong value. `awk` sees the first match, but there is
+   no guard that asserts exactly one match was found.
+
+   **Suggested fix:** pipe through `grep -m 1` to make the "first match wins" behaviour
+   explicit and intentional, and/or add a post-read assertion that rejects the value if it
+   contains whitespace or doesn't start with `refs/tags/` or `refs/heads/`.
+
+2. **Strict key anchoring** — the pattern `^  <branch>:` relies on exactly two leading
+   spaces matching the YAML indentation in `baselineRef.yaml`. A reformatted or
+   re-indented file (e.g. edited by a YAML formatter) would silently fail to match.
+
+   **Suggested fix:** consider a more resilient awk-based parser that strips leading
+   whitespace before matching the key, or add a YAML lint step to the CI job that updates
+   `baselineRef.yaml` to enforce consistent indentation.
+
+3. **No schema validation** — there is currently no check that the parsed value looks like a
+   valid Git ref before passing it to `dbb build --baselineRef`. A malformed or empty YAML
+   value would propagate as an empty or garbage `--baselineRef` argument.
+
+   **Suggested fix:** after parsing, validate with a pattern match:
+   `[[ "${baselineRef}" =~ ^refs/ ]]` before use; fail with rc=8 if the check fails.
+
+
+---
+
+## Technical Note — Revisit `CreateUCDComponentVersion`: Build Report Access via Build Context
+
+**Filed after:** Sub-Task 6
+
+The current implementation in
+`zBuilder/extensions/CreateUCDComponentVersion/groovy/CreateUCDComponentVersion.groovy`
+reads the DBB build report by directly parsing the `BuildReport.json` file from the
+`BUILD_OUTPUT_DIR` path:
+
+```groovy
+def buildReport = BuildReport.parse(new FileInputStream(buildReportPath))
+```
+
+This works but bypasses any in-memory build report that zBuilder may maintain internally
+during the build lifecycle. Before this extension is published or adopted, the following
+question must be investigated:
+
+**Does the zBuilder `TaskScript` build context expose the current build report as a
+live object (e.g. via `BuildReportFactory.getBuildReport()` or an equivalent
+`context`/`config` accessor)?**
+
+If an in-process build report object is available, the task should use it instead of
+re-parsing the file, for two reasons:
+
+1. **Completeness** — records written to the in-memory build report by the current
+   lifecycle (e.g. the `Languages` task that ran just before) may not yet have been
+   flushed to `BuildReport.json` at the point the `CreateUCDComponentVersion` task
+   executes. Using the file risks missing the most recently appended records.
+
+2. **Consistency** — other custom tasks in the community repository (e.g.
+   `ProcessDeletedFiles.groovy`) interact with `BuildReportFactory.getBuildReport()`
+   directly. If a supported API exists, this task should follow the same pattern.
+
+### Suggested Investigation Steps
+
+1. Review the `TaskScript` base class Javadoc / DBB 3.x API docs for any
+   `getBuildReport()` or equivalent method on the `context` or `config` objects.
+2. Check whether `BuildReportFactory.getBuildReport()` (a static singleton call, the
+   same pattern used by `ProcessDeletedFiles.groovy`) returns the live in-process report
+   when called from within a `TaskScript`.
+3. If a live report is available, replace the `FileInputStream` parsing block with the
+   appropriate API call and remove the `BUILD_OUTPUT_DIR`/`workDir` dependency for
+   report access (it is still needed for writing `shiplist.xml` and `buztool.output`).
+4. If no in-process API is available and file parsing is the correct approach, document
+   this explicitly in the extension README and add a note that the task must run only
+   after the zBuilder framework has flushed the build report to disk.
+
+---
+
+## Technical Note — Retire `ucdPackaging.sh` from Common-Backend-Scripts
+
+**Filed after:** Sub-Task 6
+
+`Templates/Common-Backend-Scripts/ucdPackaging.sh` is a CBS wrapper script whose sole
+purpose is to locate and invoke the now-retired
+`Pipeline/CreateUCDComponentVersion/dbb-ucd-packaging.groovy` standalone script:
+
+```bash
+ucdPackagingScript="${SCRIPT_HOME}/../../Pipeline/CreateUCDComponentVersion/dbb-ucd-packaging.groovy"
+...
+CMD="$DBB_HOME/bin/groovyz ${log4j2} ${ucdPackagingScript} --buztool ${BuzTool} ..."
+```
+
+With `dbb-ucd-packaging.groovy` retired and its logic migrated into the zBuilder task
+`zBuilder/extensions/CreateUCDComponentVersion/`, the packaging step is now triggered
+automatically by the zBuilder build lifecycle — the pipeline no longer needs to call an
+external Groovy script after the build. `ucdPackaging.sh` therefore has no target to
+invoke and must be retired.
+
+### Action Required
+
+- Delete `Templates/Common-Backend-Scripts/ucdPackaging.sh`.
+- Update `Templates/Common-Backend-Scripts/README.md` to remove the `ucdPackaging.sh`
+  row from the script inventory table.
+- Review any pipeline templates in `Templates/` that reference `ucdPackaging.sh`
+  (search for the string `ucdPackaging`) and update or remove the corresponding
+  pipeline step, replacing it with a note that UCD packaging is now handled by the
+  `CreateUCDComponentVersion` zBuilder task wired into `dbb-build.yaml`.
+- Update the CBS `pipelineBackend.config` if it contains a `BuzTool=` entry that was
+  only consumed by `ucdPackaging.sh`; confirm whether `ucdDeploy.sh` still needs it
+  before removing.
