@@ -395,10 +395,10 @@ The name `zBuilder.sh` is retained so that existing pipeline references remain v
 - [x] Delete `Templates/Common-Backend-Scripts/dbbBuild.sh`
 - [x] Delete `Templates/Common-Backend-Scripts/packageBuildOutputs.sh`
 - [x] Delete `Templates/Common-Backend-Scripts/utilities/dbbBuildUtils.sh`
-- [ ] Update `pipelineBackend.config`: remove or comment out `zAppBuild`, `zAppBuildPropFiles`,
+- [x] Update `pipelineBackend.config`: remove or comment out `zAppBuild`, `zAppBuildPropFiles`,
       and UCD-packaging settings that no longer apply; add a clear header marking the file as
       zBuilder-only
-- [ ] Update `Templates/Common-Backend-Scripts/README.md` script inventory table
+- [x] Update `Templates/Common-Backend-Scripts/README.md` script inventory table
 
 ### Relevant Context
 
