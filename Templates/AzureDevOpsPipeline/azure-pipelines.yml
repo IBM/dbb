@@ -144,7 +144,8 @@ stages:
               sshEndpoint: $(zosSSHConnection)
               runOptions: "commands"
              #commands: ". ./.profile && dbbBuild.sh -w $(uniqueWorkspaceId) -a $(application) -b $(branch) -p $(pipelineType) ${{variables.verbose}}"
-              commands: ". ./.profile && zBuilder.sh -w $(uniqueWorkspaceId) -a $(application) -b $(branch) -p $(pipelineType) ${{variables.verbose}}"
+              # -l prepares the log archive (logs.tar) in the workspace, also for failed builds
+              commands: ". ./.profile && zBuilder.sh -w $(uniqueWorkspaceId) -a $(application) -b $(branch) -p $(pipelineType) -l ${{variables.verbose}}"
               readyTimeout: "20000"
               failOnStdErr: false
             displayName: "Build application"
@@ -154,14 +155,7 @@ stages:
         condition: always()
         steps:
           - checkout: none
-          - task: SSH@0
-            inputs:
-              sshEndpoint: $(zosSSHConnection)
-              runOptions: "commands"
-              commands: ". ./.profile && prepareLogs.sh -w $(uniqueWorkspaceId)"
-              readyTimeout: "20000"
-            displayName: "Prepare build logs"
-
+          # The log archive is created by zBuilder.sh -l in the Build job
           # Install private SSH key prior to subsequent cmdline tasks
           - task: InstallSSHKey@0
             inputs:

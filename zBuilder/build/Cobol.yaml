@@ -71,7 +71,8 @@ tasks:
       - name: gitutil
         value: |1
             INCLUDE SYSLIB(${MEMBER})
-            IDENTIFY ${MEMBER}('BR:${GIT_BRANCH} SHA:${GIT_HASH}')
+            IDENTIFY ${MEMBER}('BR:${GIT_BRANCH}')
+            IDENTIFY ${MEMBER}('SHA:${GIT_HASH}')
             NAME ${MEMBER}(R)   
 
       # MQstub inclusion based on subsystem

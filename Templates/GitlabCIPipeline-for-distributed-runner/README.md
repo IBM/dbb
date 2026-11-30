@@ -3,20 +3,14 @@ This template provides an [.gitlab-ci.yml](.gitlab-ci.yml) definition file to se
 ## Overview and capabilities
 This pipeline template is implementing the [Git-based process and branching model for mainframe development](https://ibm.github.io/z-devops-acceleration-program/docs/git-branching-model-for-mainframe-dev) within an Gitlab CI/CD context.
 
-It leverages the [Common Backend scripts](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md) to implement the Setup, Build, Packaging and Deployment stages.
+It leverages the [Common Backend scripts](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md) to implement the Setup, Build and Deployment stages.
 
 The pipeline implements the following stages
 * `Setup` stage to [clone](../Common-Backend-Scripts/README.md#41---gitclonesh) the Git repository to a workspace directory on z/OS Unix System Services. 
-* `Build` stage 
-  * to invoke the build framework. Select one of the following frameworks by comment or uncomment the command to perform the build using the build framework you choose.
-    * zBuilder [zBuilder.sh](./Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) framework
-    * zAppBuild [dbbBuild.sh](../Common-Backend-Scripts/README.md#dbbbuildsh-for-zappbuild-frameworkh) framework
-  * to [prepare](../Common-Backend-Scripts/README.md#49---preparelogssh) the log files and publish them as Gitlab Artifacts.
-* `Packaging` stage
-  * in case of a release pipeline, to compute a release version from [baseline reference file](../Common-Backend-Scripts/samples/baselineReference.config) using [computeReleaseVersion.sh](../Common-Backend-Scripts/README.md#computeReleaseVersionsh).
-  * to create a package (TAR file) based on the [PackageBuildOutputs script](../Common-Backend-Scripts/README.md#44---packagebuildoutputssh).
-  * in case of a release pipeline, to create a release candidate tag from the computed release version.
-  * to upload a package to artifact repository.
+* `Build` stage
+  * in case of a release pipeline, to compute a release version from [baselineRef.yaml](../Common-Backend-Scripts/samples/baselineRef.yaml) using [computeReleaseVersion.sh](../Common-Backend-Scripts/README.md#computeReleaseVersionsh), and to create a release candidate tag from the computed release version.
+  * to invoke the [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) build framework, which also handles packaging and publishing the build outputs to the artifact repository.
+  * to prepare the log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder), and to download and publish them as Gitlab Artifacts.
 * `Deploy Integration` stage to deploy to the development / integration test environment that includes:
   * to run the Wazi Deploy and generate deployment plan [generate command](../Common-Backend-Scripts/README.md#47---wazideploy-generatesh)
   * to download a package from artifact repository.
@@ -29,7 +23,7 @@ The pipeline implements the following stages
   * to run the Wazi Deploy [evidence command](../Common-Backend-Scripts/README.md#49---wazideploy-evidencesh) to generate deployment report and updating the evidence.
   * to publish deployment log files to the Gitlab Artifacts.
   * to store the Wazi Deploy evidence files at a shared location to support later reporting scenarios.
-  * to create a release tag from [baseline reference file](../Common-Backend-Scripts/samples/baselineReference.config) and create a release maintenance branch as described in the [scaling up gideline](https://ibm.github.io/z-devops-acceleration-program/docs/git-branching-model-for-mainframe-dev/#scaling-up).
+  * to create a release tag, update the [baselineRef.yaml](../Common-Backend-Scripts/samples/baselineRef.yaml) file with the new release reference and push it back to the branch, and, when running on `main`, create the next release maintenance branch as described in the [scaling up guideline](https://ibm.github.io/z-devops-acceleration-program/docs/git-branching-model-for-mainframe-dev/#scaling-up).
 * `Cleanup` stage: 
   * to clean up project directory on Gitlab server, and
   * to [delete the build workspace](../Common-Backend-Scripts/README.md#411---deleteworkspacesh) on z/OS Unix System Services.
@@ -109,12 +103,12 @@ wdEnvironmentFileProduction | A Wazi Deploy configuration file for production en
 
 ## Pipeline usage
 
-The pipeline implements the common build, package, and deploy steps to process various configurations according to the defined conventions.
+The pipeline implements the common build and deploy steps to process various configurations according to the defined conventions.
 It is a single Gitlab CI/CD pipeline definition supporting various workflows. The [.gitlab-ci.yml](.gitlab-ci.yml) supports: 
 
 * automated [build pipelines for feature branches](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline#pipeline-build-of-feature-branches) with a clone and build stage,
 * the [basic pipeline](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline#the-basic-build-pipeline-for-main-epic-and-release-branches) when changes are merged into the branch `main` and
-* a [release pipeline](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline#the-release-pipeline-with-build-packaging-and-deploy-stages) to build and package the release candidate, installation to predefined environments including the production environment.
+* a [release pipeline](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline#the-release-pipeline-with-build-packaging-and-deploy-stages) to build the release candidate, installation to predefined environments including the production environment.
 
 Please check the pipeline definition to understand the various triggers for which this pipeline is executed and also the conditions when stages and jobs are executed.
 
@@ -124,7 +118,7 @@ Please make yourself familiar with the [Git branching for mainframe development]
 
 In a default setup, the basic pipeline is triggered for each new commit.
 
-It allows overriding value of the below variables when manually requesting the pipeline. This is especially useful when the application team want to create a release candidate package for higher test environments and production.
+It allows overriding value of the below variables when manually requesting the pipeline. This is especially useful when the application team want to create a release candidate for higher test environments and production.
 
 Parameter | Description
 --- | ---
@@ -138,7 +132,6 @@ The pipeline for feature branches executes the following steps:
 
 * Clone
 * Build
-* Package & publish package
 * Cleanup
 
 This pipeline needs to be run manually with the *pipelineType* variable as `preview`.
@@ -152,7 +145,6 @@ Overview of the pipeline:
 The basic build pipeline for integration branches contains the following stages:
 * Clone
 * Build
-* Package & publish package
 * Deployment to the integration test environment with cleanup job (required to be triggered manually)
 * Cleanup
 
@@ -169,13 +161,12 @@ When the development team agrees to build a release candidate, the release pipel
 It covers the followings steps:
 * Clone
 * Build, tagging of the release candidate
-* Package & publish package
 * Deployment to the integration test environment
 * Deployment to the acceptance test environment (required to be triggered manually)
 * Deployment to the production environment, including tagging the production release state (required to be triggered manually)
 * Cleanup (required to be triggered manually)
 
-The development team manually requests the pipeline and specifies the *pipelineType* variable as `release`. Along with the *release type*, the pipeline will automatically calculate the release tag based on the information in the [baselineReference.config](../Common-Backend-Scripts/samples/baselineReference.config) file, tag a release candidate and also the final release that is deployed to production.
+The development team manually requests the pipeline and specifies the *pipelineType* variable as `release`. Along with the *release type*, the pipeline will automatically calculate the release tag based on the information in the [baselineRef.yaml](../Common-Backend-Scripts/samples/baselineRef.yaml) file, tag a release candidate and also the final release that is deployed to production.
 
 Overview of the release pipeline:
 

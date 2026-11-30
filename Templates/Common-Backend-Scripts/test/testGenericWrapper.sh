@@ -26,6 +26,8 @@
 # Date       Who Vers  Description
 # ---------- --- ----- --------------------------------------------------------------
 # 2023/07/27 DN  1.0.0 Initial release of the test script
+# 2026/11/23 DB  1.1.0 Switch build step to zBuilder.sh with -l and remove standalone
+#                      prepareLogs.sh invocation
 #====================================================================================
 
 #====================================================================================
@@ -184,7 +186,7 @@ cloneApplicationRepository() {
 
 # InvokeBuild
 runDBBBuild() {
-    cmdStr="dbbBuild.sh -w $dbbBuildRootDir/$uniqueWorkspaceId -a ${application} -b $branch $verbose"
+    cmdStr="zBuilder.sh -w $dbbBuildRootDir/$uniqueWorkspaceId -a ${application} -b $branch -l $verbose"
     if [ ! -z "${pipelineType}" ]; then
         cmdStr="${cmdStr} -p ${pipelineType}"
     fi
@@ -193,7 +195,10 @@ runDBBBuild() {
     fi
 
     if [ "$executeBuild" == "true" ]; then
-        submitCmd
+        # Capture the console output (it contains the 'Logs successfully stored at' message for pullLogs)
+        # and return the exit code of the build command, not the one of tee
+        submitCmd | tee buildOutput.txt
+        return ${PIPESTATUS[0]}
     else
         echo "$PGM: [INFO] Build skipped based on configuration."
     fi
@@ -253,13 +258,10 @@ runUcdDeployment() {
 
 # Prepare Logs
 pullLogs() {
-    cmdStr="prepareLogs.sh -w $dbbBuildRootDir/$uniqueWorkspaceId"
     if [ "$executePublishLogs" == "true" ]; then
 
-        submitCmd | tee prepareLogsOutput.txt
-
-        # read logs
-        logsTar=$(cat prepareLogsOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
+        # read logs from build output
+        logsTar=$(cat buildOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
 
         if [ ! -z "${logsTar}" ]; then
             zowe zos-files download uss-file "$logsTar" -f ./logs/$uniqueWorkspaceId/logs.tar -b
