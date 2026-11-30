@@ -48,18 +48,19 @@ jobs:
         runs-on: self-hosted
         steps:
           - name: Build git repo
-            run: ssh ${{ env.zosSFTPUser}} ". ./.profile && dbbBuild.sh -w ${{ env.uniqueWorkspaceId }} -a ${{env.application}} -b ${{ env.branch }} -p ${{env.pipelineType}}"
+            # -l prepares the log archive (logs.tar) in the workspace, also for failed builds
+            run: ssh ${{ env.zosSFTPUser}} ". ./.profile && zBuilder.sh -w ${{ env.uniqueWorkspaceId }} -a ${{env.application}} -b ${{ env.branch }} -p ${{env.pipelineType}} -l"
           
-          - name: Prepare logs
+          - name: Retrieve build logs
             if: ${{ always() }}
-            run: | 
-                ssh ${{ env.zosSFTPUser}} ". ./.profile && prepareLogs.sh -w ${{ env.uniqueWorkspaceId }}" 
-                rm -rf "${{ runner.temp }}/build-logs" 
+            run: |
+                rm -rf "${{ runner.temp }}/build-logs"
                 mkdir "${{ runner.temp }}/build-logs" 
                 sftp ${{ env.zosSFTPUser}}:${{ env.uniqueWorkspaceId }}/*.tar "\"${{ runner.temp }}/build-logs\""
                 tar -xvf "${{ runner.temp }}/build-logs/logs.tar" -C "${{ runner.temp }}/build-logs"
 
           - name: Upload build logs
+            if: ${{ always() }}
             uses: actions/upload-artifact@v4
             with:
                 name: build_logs_${{github.run_number }}                        # Name used for artifact when it is uploaded
