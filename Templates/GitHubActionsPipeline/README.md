@@ -13,8 +13,8 @@ The pipeline implements the following stages:
  - `Setup` stage: 
    - [Clone](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md#41---gitclonesh) the Git repository to a workspace directory on z/OS Unix System Services.
  - `Build` stage:
-   - Invoke the zAppBuild [build](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md#42---dbbbuildsh) framework.
-   - [Prepare](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md#410---preparelogssh) the log files and publish them as GitHub Artifacts.
+   - Invoke the zBuilder [build](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) framework with `zBuilder.sh`.
+   - Prepare the log files with the `-l` option of `zBuilder.sh`, then download and publish them as GitHub Artifacts.
    - In the case of a release pipeline, to create the release candidate tag.
  - `Packaging` stage:
    - Create a .TAR file package based on the [PackageBuildOutput](https://github.com/IBM/dbb/blob/main/Templates/Common-Backend-Scripts/README.md#44---packagebuildoutputssh) script.
@@ -88,7 +88,7 @@ Unlike other pipeline orchestrators, GitHub Actions encourages the use of multip
  - [Release.yml](./workflows/Release.yml)
     - Pipeline for release branch.
  - [Preview.yml](./workflows/Preview.yml)
-    - The preview pipeline, making use of either dbbBuild.sh or zBuilder.sh in the build stage.
+    - The preview pipeline, making use of zBuilder.sh in the build stage.
  - [Deploy.yml](./workflows/Deploy.yml)
     - Pipeline for deploying to a specified environment.
  - [actions/createwazideployindex/action.yml](./actions/createwazideployindex/action.yml)
@@ -141,7 +141,7 @@ The preview pipeline peforms the following:
  - Build 
 
 This pipeline can be manually triggered from any branch. 
-The `Build git repo` step in the `Build` stage has an example of how to use zAppBuild with `dbbBuild.sh`, and how to use zBuilder with `zBuilder.sh`. 
+The `Build git repo` step in the `Build` stage uses zBuilder with `zBuilder.sh`.
 
 #### Overview of the pipeline:
 ![Preview Pipeline Diagram](preview-pipeline.png)

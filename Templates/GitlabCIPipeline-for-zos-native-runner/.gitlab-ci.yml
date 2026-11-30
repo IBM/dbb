@@ -406,7 +406,7 @@ Build application:
             baselineRefEncoding=$(chtag -p "${baselineReferenceFile}" 2>/dev/null | awk '{ print $2 }' | tr '[:lower:]' '[:upper:]')
             case "${baselineRefEncoding}" in
                 UTF-8 | UTF8 | ISO8859-1 | ISO88591) : ;;  # keep detected value
-                *) baselineRefEncoding="IBM-1047" ;;        # untagged / binary – treat as IBM-1047
+                *) baselineRefEncoding="IBM-1047" ;;        # untagged / binary - treat as IBM-1047
             esac
             echo [INFO] baselineRef.yaml encoding: ${baselineRefEncoding}
 

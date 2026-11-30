@@ -6,8 +6,8 @@
 Open items to further simplify and consolidate:
 
 - [ ] **Update pipeline templates to align with the strategic view** — The Azure DevOps, GitLab CI (distributed runner), GitHub Actions, and Jenkins pipeline templates (marked ⚠️ in the [Templates overview](../README.md)) still follow the legacy pattern: a separate `Packaging` stage driven by `packageBuildOutputs.sh` / `ucdPackaging.sh`, combined with `dbbBuild.sh` for the build step, and `baselineReference.config` for release tracking. They need to be updated to match the z/OS-native GitLab runner template as the reference implementation: use `zBuilder.sh` as the single build-and-package entry point, fold the release-version computation and release candidate tagging into the `Build` stage, and replace `baselineReference.config` references with `baselineRef.yaml`.
-- [ ] **Integrate `prepareLogs.sh` into the wrapper scripts** — Convert the standalone `prepareLogs.sh` (used by remote-runner architectures such as GitLab distributed runner, Azure DevOps, and GitHub Actions) into a utility that is called directly from within the wrapper scripts (e.g. `zBuilder.sh`). A dedicated flag or configuration item in pipelineBackend.config (e.g. `--prepareLogs`) should control whether the step is executed, keeping it opt-in for architectures that still need a separate log-transfer step.
-- [ ] **Update remote-runner pipeline templates to use the integrated log-preparation strategy** — Once the above item is implemented, update the Azure DevOps, GitLab distributed runner, and GitHub Actions pipeline templates to remove the explicit `prepareLogs.sh` invocation and rely on the flag introduced in the wrapper scripts instead.
+- [x] **Integrate `prepareLogs.sh` into the wrapper scripts** — Convert the standalone `prepareLogs.sh` (used by remote-runner architectures such as GitLab distributed runner, Azure DevOps, and GitHub Actions) into a utility that is called directly from within the wrapper scripts (e.g. `zBuilder.sh`). A dedicated flag or configuration item in pipelineBackend.config (e.g. `--prepareLogs`) should control whether the step is executed, keeping it opt-in for architectures that still need a separate log-transfer step.
+- [x] **Update remote-runner pipeline templates to use the integrated log-preparation strategy** — Once the above item is implemented, update the Azure DevOps, GitLab distributed runner, and GitHub Actions pipeline templates to remove the explicit `prepareLogs.sh` invocation and rely on the flag introduced in the wrapper scripts instead.
 - [ ] **Adopt the built-in Wazi Deploy HTML evidence report** — Since Wazi Deploy 3.0.8 an HTML deployment report is automatically generated at the end of every deployment run. `wazideploy-evidence.sh` becomes optional in the pipeline templates. Switch the pipeline templates to consume this built-in report instead of driving a separate `wazideploy-evidence.sh` command invocation, and update the documentation accordingly.
 - [ ] **Align `generateCleanupCommands.sh` with DBB v3 CLI and zBuilder metadata layout** — The script currently issues `dbb collection list/delete` and `dbb build-group delete` commands and relies on the `dbbBuildUtils.sh` HLQ computation. These must be reviewed and updated to match the DBB v3 CLI command surface and the collection/build-group naming conventions produced by zBuilder (as opposed to the legacy `dbbBuild.sh` conventions).
 
@@ -151,7 +151,6 @@ Artifact Name |  Description | Script details
 [wazideploy-deploy.sh](wazideploy-deploy.sh) | Pipeline Shell Script to trigger a deployment of a package based on Deployment Plan with Wazi Deploy | [script details](#wazideploy-deploysh)
 [wazideploy-evidence.sh](wazideploy-evidence.sh) | Pipeline Shell Script to query the Wazi Deploy Evidence YAML file and create a deployment report | [script details](#wazideploy-evidencesh)
 [ucdDeploy.sh](ucdDeploy.sh) | Pipeline Shell Script to trigger a UCD Deployment via its REST interface using the [DeployUCDComponentVersion groovy script](https://github.com/IBM/dbb/tree/main/Pipeline/DeployUCDComponentVersion) | [script details](#ucddeploysh)
-[prepareLogs.sh](prepareLogs.sh) | Pipeline Shell Script to prepare a TAR file containing log files that can then be retrieved. | [script details](#preparelogssh)
 [generateCleanupCommands.sh](generateCleanupCommands.sh) | Pipeline Shell Script to generate necessary DBB Metadatastore cleanup tasks including the deletion of the build datasets. | [script details](#generatecleanupcommandssh)
 [deleteWorkspace.sh](deleteWorkspace.sh) | Pipeline Shell Script to delete the working directory on Unix System Services. | [script details](#deleteworkspacesh)
 
@@ -308,6 +307,7 @@ CLI parameter | Description
 -b `<branch>` | **Git branch** that is built. Used to compute various build properties such as the `--hlq` and build type.
 -p `<build/release/preview>` | (Optional) **Pipeline Type** to indicate a `build` pipeline (build only with test/debug options) or a `release` pipeline (build for optimized load modules), or if it runs in `preview` mode.
 -v | (Optional) zBuilder verbose tracing flag.
+-l | (Optional) **Prepare Logs flag** to package the pipeline log directory into a TAR file (`logs.tar`) in the workspace at the end of the build for retrieval by remote runners. Overrides the `prepareLogs` setting in [pipelineBackend.config](pipelineBackend.config).
 -t `<buildTypeArgument>` | (Optional) **zBuilder Build lifecycle** to override the build type, such as `full`, or `impact`. Arguments must be provided between quotes - e.g.: `-t 'full'`. Providing this parameter overrides the computation of the build type in the backend scripts. For instance can be used to initialize the DBB Metadatastore.
 -q `<hlqPrefix>` | (Optional) **HLQ prefix**. Default is retrieved from the [pipelineBackend.config](pipelineBackend.config) file, if the configuration file is not modified - the default value is set to the user executing the script.
 -i `<buildIdentifier>` | (Optional) **Build identifier** passed to the zBuilder package and publish task as `--build-id`. See [build context inputs](https://www.ibm.com/docs/en/adffz/dbb/3.0.x?topic=index-task-package#build-context-inputs).
@@ -856,85 +856,38 @@ Executing ......
 
 ## Generic stages
 
-When your pipeline setup uses a remote agents that runs outside of the z/OS build machine (like with an agent on an x86 environment), you can benefit from the [prepareLogs.sh](#preparelogssh) script to create an archive of the logs, before transferring it to the remote agent for attaching them to the pipeline run.
+When your pipeline setup uses a remote agent that runs outside of the z/OS build machine (like with an agent on an x86 environment), you can benefit from passing the `-l` option to [`zBuilder.sh`](#zbuildersh-for-dbb-zbuilder) (or setting `prepareLogs=true` in [`pipelineBackend.config`](pipelineBackend.config)) to create an archive of the logs (`logs.tar`) in the workspace at the end of the build, before transferring it to the remote agent for attaching to the pipeline run.
 
-Once the pipeline has completed all its tasks, you can use the [deleteWorkspace.sh](#deleteworkspacesh) to cleanup the created workspace on z/OS Unix Services and optionally the [generateCleanupCommands.sh](#generatecleanupcommandssh) for housekeeping activities of the DBB metadataststore. 
+Once the pipeline has completed all its tasks, you can use the [deleteWorkspace.sh](#deleteworkspacesh) to cleanup the created workspace on z/OS Unix Services and optionally the [generateCleanupCommands.sh](#generatecleanupcommandssh) for housekeeping activities of the DBB metadataststore.
 
-### prepareLogs.sh
+### Log preparation for remote runners
 
-Script to obtain the logs that were produced as part of the pipeline step in the *logs* directory. 
+Log preparation is integrated into `zBuilder.sh` via the [prepareLogsUtils.sh](utilities/prepareLogsUtils.sh) utility. When enabled (via the `-l` CLI flag or `prepareLogs=true` in `pipelineBackend.config`), `zBuilder.sh` archives the pipeline log directory into a TAR file (`<workspace>/logs.tar`) at the end of the build execution (regardless of whether the build succeeded or failed).
 
-#### Invocation
-
-The `prepareLogs.sh` script can be invoked as follows:
-
-```
-prepareLogs.sh -w MortApp/main/build-1
-```
-
-CLI parameter | Description
----------- | ----------------------------------------------------------------------------------------
--w `<workspace>` | **Workspace directory**, an absolute or relative path that represents unique directory for this pipeline definition, that needs to be consistent through multiple steps. 
-
-On successful completion, the script writes a message to indicate the output directory with the log file name:
+On completion of log packaging, `zBuilder.sh` writes a message indicating the path of the created TAR archive:
 ```
 Logs successfully stored at /var/dbb/pipelineBackend/workspace/MortApp/feature/setmainbuildbranch/build-1/logs.tar
 ```
 
-#### Script output
-
-The section below contains the output that is produced by the `prepareLogs.sh` script.
-
-<details>
-  <summary>Script Output</summary>
-
-```
-$ prepareLogs.sh -w MortApp/main/build-1
-prepareLogs.sh: [INFO] **************************************************************
-prepareLogs.sh: [INFO] ** Started - Prepare logs on HOST/USER: z/OS ZT01 04.00 02 8561/BPXROOT
-prepareLogs.sh: [INFO] **          Workspace: /var/dbb/pipelineBackend/workspace/MortApp/main/build-1
-prepareLogs.sh: [INFO] **             LogDir: /var/dbb/pipelineBackend/workspace/MortApp/main/build-1/logs
-prepareLogs.sh: [INFO] **************************************************************
-prepareLogs.sh: [INFO] **  Directory contents:
-prepareLogs.sh: [INFO] ls -RlTr logs
-logs:
-total 16
-                    drwxr-xr-x   2 BPXROOT  ZSECURE     8192 Aug 30 11:53 build.20230830.105335.053
-
-logs/build.20230830.105335.053:
-total 240
-- untagged    T=off -rw-r--r--   1 BPXROOT  ZSECURE       78 Aug 30 11:53 buildList.txt
-t UTF-8       T=on  -rw-r--r--   1 BPXROOT  ZSECURE    18444 Aug 30 11:53 EPSNBRVL.cobol.log
-t UTF-8       T=on  -rw-r--r--   1 BPXROOT  ZSECURE    59664 Aug 30 11:53 EPSCMORT.cobol.log
-t UTF-8       T=on  -rw-r--r--   1 BPXROOT  ZSECURE     9227 Aug 30 11:53 BuildReport.json
-t UTF-8       T=on  -rw-r--r--   1 BPXROOT  ZSECURE     7887 Aug 30 11:53 BuildReport.html
-prepareLogs.sh: [INFO] tar -cf logs.tar logs
-prepareLogs.sh: [INFO] Logs successfully stored at /var/dbb/pipelineBackend/workspace/MortApp/main/build-1/logs.tar
-
-```  
-
-</details>
-
 #### Download logs to non-z/OS runner/agent environment
 
-While the script `prepareLogs.sh` only creates the TAR file on the workspace directory, the next step is to download the TAR file to the non-z/OS runner/agent environment, in order to attach it to the pipeline results.
+Remote-runner pipeline jobs can inspect the `zBuilder.sh` console output for the message `Logs successfully stored at ` to determine the TAR file path and download it using Zowe CLI, sftp, or scp.
 
-The following sample illustrates the invocation of the `prepareLogs.sh` script and inspects the console output for the message `Logs successfully stored at ` indicating that a TAR file was successfully created. 
-It _greps_ the information and invokes a download action.
+The following sample illustrates invoking `zBuilder.sh -l` and downloading the generated log archive:
 
 ```shell
-    cmdStr="prepareLogs.sh -w MortApp/main/build-1"
+    cmdStr="zBuilder.sh -w MortApp/main/build-1 -a MortgageApplication -b main -l"
     echo "$cmdStr"
-    zowe zos-uss issue ssh "${cmdStr}" | tee prepareLogsOutput.txt
+    zowe zos-uss issue ssh "${cmdStr}" | tee buildOutput.txt
 
-    # read logs 
-    logsTar=$(cat prepareLogsOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
+    # read logs path from build output
+    logsTar=$(cat buildOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
     
     if [ ! -z "${logsTar}" ]; then
         # use zowe cli to download file to local environment
         # sftp / scp can be alternative download options.
         zowe zos-files download uss-file "$logsTar" -f ./logs/MortApp/main/build-1/logs.tar -b
-    else 
+    else
         rc=4
         echo "[WARNING] Tar file containing the logs was not found. rc="$rc
     fi
