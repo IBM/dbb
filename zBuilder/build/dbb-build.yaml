@@ -45,6 +45,30 @@ lifecycles:
       - Languages    # Defined in Languages.yaml
       - Finish
 
+  # build all programs for the application and create the package tar locally,
+  # without downloading (PackageInit) or publishing (Publish) to the artifact repository
+  - lifecycle: package
+
+    # Optional argument to supply the build identifier for the package
+    # See https://www.ibm.com/docs/en/dbb/3.0?topic=packaging
+    cli:
+      usage: dbb build package [arguments] [options]
+      options:
+        - longOption: "build-id"
+          hasArg: true
+          description: "The build identifier for the package being created. ie: 20240415.7"
+
+    # define the list of tasks to execute during the build lifecycle
+    tasks:
+      - Start
+      - ScannerInit
+      - MetadataInit
+      - FullAnalysis
+      - Languages    # Defined in Languages.yaml
+      - task: Package
+        condition: ${STATUS} == 2 || ${STATUS} == 0 # Skip task on build error or PREVIEW
+      - Finish
+
   # build only programs impacted by changes to the application
   - lifecycle: impact
 
