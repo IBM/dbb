@@ -11,8 +11,7 @@ The pipeline implements the following stages:
 * `Setup` stage to clone the Git repository to a unique workspace directory on z/OS Unix System Services using the [clone](../Common-Backend-Scripts#clone-repository-with-gitclonesh) script.
 * `Build` stage:
   * to compute the next release version using the [computeReleaseVersion script](../Common-Backend-Scripts/README.md#computereleaseversionsh) and create a release candidate Git tag when `pipelineType` is `release`.
-  * to invoke the [zBuilder](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) build framework, which also handles packaging and publishing the build outputs.
-  * to upload the log files and publish them as GitLab artifacts.
+  * to invoke the [zBuilder](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) build framework, which also handles packaging and publishing the build outputs to the artifact repositing. Publishing of build logs as GitLab artifacts.
 * `Deploy Integration` stage to deploy to the development / integration test environment that includes:
   * to generate the deployment plan with the Wazi Deploy [generate command](../Common-Backend-Scripts/README.md#wazideploy-generatesh).
   * to deploy the package with the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#wazideploy-deploysh) (Python-based).

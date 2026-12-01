@@ -12,8 +12,8 @@ The **development pipeline** [azure-pipelines.yml](azure-pipelines.yml) implemen
 
 * `Setup` stage to [clone](../Common-Backend-Scripts/README.md#clone-repository-with-gitclonesh) the Git repository to a workspace directory on z/OS Unix System Services. 
 * `Build` stage 
-  * to invoke the [build](../Common-Backend-Scripts/README.md#build-stage) stage for either zBuilder or zAppBuild,
-  * to prepare the log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder), and to download (sftp) and publish them to the Azure build result.
+  * to invoke the [build](../Common-Backend-Scripts/README.md#build-stage) stage for either zBuilder including the preparation of log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder),
+  * to download (sftp) and publish logs to the Azure build result.
 * `Packaging` stage
   * to create a package (TAR file) based on the [PackageBuildOutputs script](../Common-Backend-Scripts/README.md#packaging-stage)
   * to publish the package file to the configured Artifact repository (Artifactory or Nexus, depending on the `publish` flag in CBS).

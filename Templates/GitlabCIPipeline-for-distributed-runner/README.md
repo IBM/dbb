@@ -9,8 +9,8 @@ The pipeline implements the following stages
 * `Setup` stage to [clone](../Common-Backend-Scripts/README.md#41---gitclonesh) the Git repository to a workspace directory on z/OS Unix System Services. 
 * `Build` stage
   * in case of a release pipeline, to compute a release version from [baselineRef.yaml](../Common-Backend-Scripts/samples/baselineRef.yaml) using [computeReleaseVersion.sh](../Common-Backend-Scripts/README.md#computeReleaseVersionsh), and to create a release candidate tag from the computed release version.
-  * to invoke the [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) build framework, which also handles packaging and publishing the build outputs to the artifact repository.
-  * to prepare the log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder), and to download and publish them as Gitlab Artifacts.
+  * to invoke the [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder) build framework, which also handles packaging and publishing the build outputs to the artifact repository including preparation of the log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder), and 
+  * to download and publish them as Gitlab Artifacts.
 * `Deploy Integration` stage to deploy to the development / integration test environment that includes:
   * to run the Wazi Deploy and generate deployment plan [generate command](../Common-Backend-Scripts/README.md#47---wazideploy-generatesh)
   * to download a package from artifact repository.
