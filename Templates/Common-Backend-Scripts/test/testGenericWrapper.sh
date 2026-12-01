@@ -3,15 +3,20 @@
 #===================================================================================
 # NAME: testGenericWrapper.sh
 #
-# DESCRIPTION: This script is running zowe cli to run a suite of tests for the wrapper scripts.
+# DESCRIPTION: This script runs a suite of tests for the Common Backend Scripts.
+#              It runs directly on z/OS UNIX System Services, from a clone of this
+#              repository. No Zowe CLI or ssh session is used.
 #
-# OPTIONS:
-#  commandInterface
-#
-#  'testGenericWrapper.sh zowe' submits the commands via  the configured Zowe cli profile
-#  'testGenericWrapper.sh ssh ' submits the commands via opens a remote ssh session for each invocation
+# SYNTAX: testGenericWrapper.sh
 #
 # NOTE(S):
+# - The location of this script within the clone is used to temporarily set
+#   (for the duration of this script only) the environment variables:
+#   . PIPELINE_SCRIPTS   - <clone>/Templates/Common-Backend-Scripts, added to PATH
+#   . DBB_BUILD          - <clone>/zBuilder/build
+#   . PIPELINE_WORKSPACE - dbbBuildRootDir, which is buildRootDir in pipelineBackend.config
+#   DBB_HOME must be set already, and the dbb command must be available in the PATH.
+#
 # - Review the test script configuration section to specify:
 #   . dbbBuildRootDir to specify the UNIX System Services directory as the workspace
 #
@@ -28,6 +33,14 @@
 # 2023/07/27 DN  1.0.0 Initial release of the test script
 # 2026/11/23 DB  1.1.0 Switch build step to zBuilder.sh with -l and remove standalone
 #                      prepareLogs.sh invocation
+# 2026/12/01 DB  1.2.0 Update testMortgageApplication-Main-Bld-Build-0 for zBuilder.sh:
+#                      the build type override is now a zBuilder lifecycle (-t full)
+#                      instead of the zAppBuild option --fullBuild.
+#                      Other test scenarios still need to be migrated, because
+#                      packageBuildOutputs.sh is embedded in zBuilder.sh.
+# 2026/12/01 DB  1.3.0 Run natively on z/OS UNIX System Services: remove Zowe and ssh
+#                      invocation, and derive PIPELINE_SCRIPTS, PATH and DBB_BUILD
+#                      from the location of this script.
 #====================================================================================
 
 #====================================================================================
@@ -36,14 +49,6 @@
 # build workspace directory for test
 # e.g. dbbBuildRootDir="/u/ibmuser/backendWorkspace"
 dbbBuildRootDir=""
-
-# ssh connection
-# e.g. sshConnection="ibmuser@dev-lpar"
-sshConnection=""
-
-# ssh environment profile to execute for non-conversational ssh sessions
-# e.g. sshEnvironmentProfile="/u/ibmuser/.profile"
-sshEnvironmentProfile=""
 
 
 # MortageApplication Artifact repository properties for UCD
@@ -81,19 +86,11 @@ uniqueWorkspaceId="" # calculated
 pipelineType=""      # pipeline type - either build or release
 branch=""            # branch
 verbose=""           # Verbose logging flag
-buildTypeOverride="" # Override of zAppBuild build type
+buildTypeOverride="" # Override of the zBuilder lifecycle (zBuilder.sh -t)
 ucdVersionName=""    # UCD component version name
 timestamp=""         # timestamp for ucd version name or package build outputs
 testSummary=""       # String to collect the overall test summary
 rc=0                 # Internal RC
-
-commandInterface=$1 #
-
-if [ -z "${commandInterface}" ]; then
-    ERRMSG=$PGM": [INFO] Command interface not specified. Ussing ssh configuruation".
-    echo $ERRMSG
-fi
-
 
 if [ -z "${dbbBuildRootDir}" ]; then
     rc=12
@@ -102,32 +99,47 @@ if [ -z "${dbbBuildRootDir}" ]; then
     exit $rc
 fi
 
-echo "$PGM: [INFO] Running test script using $commandInterface."
+if [ -z "${DBB_HOME}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] Environment variable DBB_HOME is not set. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
 
-# Function that submits the commands
+# Determine the location of this script within the clone, and derive the paths of
+# the Common Backend Scripts and zBuilder (<clone>/Templates/Common-Backend-Scripts/test)
+testScriptDir="$(cd "$(dirname "$0")" && pwd)"
+cloneRootDir="$(cd "${testScriptDir}/../../.." && pwd)"
+
+# Temporarily activate the Common Backend Scripts and zBuilder (valid for this script and its children only)
+export PIPELINE_SCRIPTS="${cloneRootDir}/Templates/Common-Backend-Scripts"
+export PATH="${PIPELINE_SCRIPTS}:${DBB_HOME}/bin:${PATH}"
+export DBB_BUILD="${cloneRootDir}/zBuilder/build"
+export PIPELINE_WORKSPACE="${dbbBuildRootDir}"
+
+if [ ! -f "${PIPELINE_SCRIPTS}/zBuilder.sh" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] zBuilder.sh not found in ${PIPELINE_SCRIPTS}. Is the test script located in a clone of this repository? Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+if [ ! -d "${DBB_BUILD}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] zBuilder directory ${DBB_BUILD} not found. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+echo "$PGM: [INFO] Running test script on z/OS UNIX System Services."
+echo "$PGM: [INFO]   PIPELINE_SCRIPTS=${PIPELINE_SCRIPTS}"
+echo "$PGM: [INFO]   DBB_BUILD=${DBB_BUILD}"
+echo "$PGM: [INFO]   PIPELINE_WORKSPACE=${PIPELINE_WORKSPACE}"
+
+# Function that runs the commands
 submitCmd() {
-    if [ "${commandInterface}" == "zowe" ]; then
-        echo "$PGM: [COMMAND] zowe zos-uss issue ssh \"${cmdStr}\""
-        zowe zos-uss issue ssh "${cmdStr}"
-    else
-        # Check configuration
-        if [ -z "${sshConnection}" ]; then
-            rc=12
-            ERRMSG=$PGM": [ERROR] SSH connection details not configured in test script. Exiting. rc="$rc
-            echo $ERRMSG
-        fi
-
-        if [ -z "${sshEnvironmentProfile}" ]; then
-            rc=12
-            ERRMSG=$PGM": [ERROR] SSH environment profiles not set. Required to run test script. Exiting. rc="$rc
-            echo $ERRMSG
-        fi
-
-        if [ $rc -eq 0 ]; then
-            echo "$PGM: [COMMAND] ssh $sshConnection \". $sshEnvironmentProfile && ${cmdStr}\""
-            ssh $sshConnection ". $sshEnvironmentProfile && ${cmdStr}"
-        fi
-    fi
+    echo "$PGM: [COMMAND] ${cmdStr}"
+    eval "${cmdStr}"
 }
 
 # Reset environment
@@ -264,7 +276,8 @@ pullLogs() {
         logsTar=$(cat buildOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
 
         if [ ! -z "${logsTar}" ]; then
-            zowe zos-files download uss-file "$logsTar" -f ./logs/$uniqueWorkspaceId/logs.tar -b
+            mkdir -p ./logs/$uniqueWorkspaceId
+            cp "$logsTar" ./logs/$uniqueWorkspaceId/logs.tar
         else
             rc=4
             echo "[WARNING] Tar file containing the logs was not found. rc="$rc
@@ -317,7 +330,7 @@ testMortgageApplication-Main-Bld-Build-0() {
     branch="main"
     uniqueWorkspaceId="MortApp/${branch}/build-0"
     pipelineType="build"
-    buildTypeOverride="--fullBuild"
+    buildTypeOverride="full" # zBuilder lifecycle 'full' (see dbb-build.yaml)
     # set timestamp
     setTimestamp
 
