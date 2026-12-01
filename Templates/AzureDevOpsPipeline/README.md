@@ -12,8 +12,8 @@ The **development pipeline** [azure-pipelines.yml](azure-pipelines.yml) implemen
 
 * `Setup` stage to [clone](../Common-Backend-Scripts/README.md#clone-repository-with-gitclonesh) the Git repository to a workspace directory on z/OS Unix System Services. 
 * `Build` stage 
-  * to invoke the [build](../Common-Backend-Scripts/README.md#build-stage) stage for either zBuilder or zAppBuild,
-  * to [prepare](../Common-Backend-Scripts/README.md#preparelogssh) the log files and publish them to the Azure build result.
+  * to invoke the [build](../Common-Backend-Scripts/README.md#build-stage) stage for either zBuilder including the preparation of log files with the `-l` option of [zBuilder.sh](../Common-Backend-Scripts/README.md#zbuildersh-for-dbb-zbuilder),
+  * to download (sftp) and publish logs to the Azure build result.
 * `Packaging` stage
   * to create a package (TAR file) based on the [PackageBuildOutputs script](../Common-Backend-Scripts/README.md#packaging-stage)
   * to publish the package file to the configured Artifact repository (Artifactory or Nexus, depending on the `publish` flag in CBS).
@@ -22,13 +22,13 @@ The **development pipeline** [azure-pipelines.yml](azure-pipelines.yml) implemen
   * to run the Wazi Deploy [generate command](../Common-Backend-Scripts/README.md#wazideploy-generatesh) to download the package from the configured Artifact repository and generate the Deployment Plan.
   * to deploy the package with the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#wazideploy-deploysh) (Python-based)
   * to run the Wazi Deploy [evidence command](../Common-Backend-Scripts/README.md#wazideploy-evidencesh) to generate deployment report and updating the evidence.
-  * to [prepare](../Common-Backend-Scripts/README.md#preparelogssh) the deployment log files and publish them to the Azure build result.
+  * to download (sftp) the deployment log files from the Wazi Deploy output directory and publish them to the Azure build result.
 * `Deployment` stages to deploy to controlled test environments, if the [release pipeline process](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline/#the-release-pipeline-with-build-package-and-deploy-stages) is triggered via a manual pipeline request with the `pipelineType` set to release `release`:
   * to create the release candidate Git tag using the [computeReleaseVersion script](../Common-Backend-Scripts/README.md#computereleaseversionsh).
   * to run the Wazi Deploy [generate command](../Common-Backend-Scripts/README.md#wazideploy-generatesh) to download the package from the configured Artifact repository and generate the Deployment Plan.
   * to deploy the package with the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#wazideploy-deploysh) (Python-based) into development and test regions
   * to run the Wazi Deploy [evidence command](../Common-Backend-Scripts/README.md#wazideploy-evidencesh) to generate deployment report and updating the evidence.
-  * to [prepare](../Common-Backend-Scripts/README.md#preparelogssh) the deployment log files and publish them to the Azure build result.
+  * to download (sftp) the deployment log files from the Wazi Deploy output directory and publish them to the Azure build result.
 * `Cleanup` stage: 
   * to [delete the build workspace](../Common-Backend-Scripts/README.md#deleteworkspacesh) on z/OS Unix System Services.
 

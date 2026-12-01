@@ -9,33 +9,33 @@ import com.ibm.jzos.ZFile
 import java.nio.file.*
 
 /*
- * CreateUCDComponentVersion — zBuilder custom Groovy task
+ * CreateUCDComponentVersion - zBuilder custom Groovy task
  *
  * Reads the DBB build report produced by the current build, generates a UCD
  * shiplist XML file, and invokes buztool.sh to create a new UCD component version.
  *
  * Required build context variables (set via dbb-build.yaml or dbb-app.yaml):
- *   UCD_BUZTOOL_PATH          — Absolute USS path to buztool.sh
- *   UCD_COMPONENT             — Name of the UCD component to create a version in
+ *   UCD_BUZTOOL_PATH          - Absolute USS path to buztool.sh
+ *   UCD_COMPONENT             - Name of the UCD component to create a version in
  *
  * Optional build context variables:
- *   UCD_VERSION_NAME          — Explicit version name (default: auto-assigned by UCD)
- *   UCD_BUZTOOL_PROPERTY_FILE — Absolute path to buztool property file (replaces -ar, UCD 7.1+)
- *   UCD_ARTIFACT_REPOSITORY   — Absolute path to artifact repository server connection file (deprecated)
- *   UCD_V2_PACKAGE_FORMAT     — Set to "true" to use createzosversion2 / UCD packaging format v2
- *   UCD_CONTAINER_MAPPING     — JSON map of last-level dataset qualifiers to deployType for v2 format
+ *   UCD_VERSION_NAME          - Explicit version name (default: auto-assigned by UCD)
+ *   UCD_BUZTOOL_PROPERTY_FILE - Absolute path to buztool property file (replaces -ar, UCD 7.1+)
+ *   UCD_ARTIFACT_REPOSITORY   - Absolute path to artifact repository server connection file (deprecated)
+ *   UCD_V2_PACKAGE_FORMAT     - Set to "true" to use createzosversion2 / UCD packaging format v2
+ *   UCD_CONTAINER_MAPPING     - JSON map of last-level dataset qualifiers to deployType for v2 format
  *                               e.g. {"LOAD":"LOAD","DBRM":"DBRM","JCL":"TEXT"}
- *   UCD_PIPELINE_URL          — URL to the CI pipeline build result (added as component version property)
- *   UCD_PULL_REQUEST_URL      — URL to the pull/merge request (added as component version property)
- *   UCD_GIT_BRANCH            — Git branch name (added as component version property)
- *   UCD_GIT_COMMIT_URL_PREFIX — Git provider commit URL prefix for traceability links
- *   UCD_GIT_TREE_URL_PREFIX   — Git provider tree URL prefix for source traceability links
- *   UCD_PREVIEW               — Set to "true" to generate shiplist without invoking buztool.sh
+ *   UCD_PIPELINE_URL          - URL to the CI pipeline build result (added as component version property)
+ *   UCD_PULL_REQUEST_URL      - URL to the pull/merge request (added as component version property)
+ *   UCD_GIT_BRANCH            - Git branch name (added as component version property)
+ *   UCD_GIT_COMMIT_URL_PREFIX - Git provider commit URL prefix for traceability links
+ *   UCD_GIT_TREE_URL_PREFIX   - Git provider tree URL prefix for source traceability links
+ *   UCD_PREVIEW               - Set to "true" to generate shiplist without invoking buztool.sh
  *
  * See CreateUCDComponentVersion.yaml for a sample variable configuration.
  */
 
-// ─── Read required build context variables ────────────────────────────────────
+// --- Read required build context variables ------------------------------------
 
 String buztoolPath  = config.getStringVariable("UCD_BUZTOOL_PATH")
 String component    = config.getStringVariable("UCD_COMPONENT")
@@ -43,7 +43,7 @@ String component    = config.getStringVariable("UCD_COMPONENT")
 assert buztoolPath : "Missing required build context variable: UCD_BUZTOOL_PATH"
 assert component   : "Missing required build context variable: UCD_COMPONENT"
 
-// ─── Read optional build context variables ────────────────────────────────────
+// --- Read optional build context variables ------------------------------------
 
 String versionName          = config.getStringVariable("UCD_VERSION_NAME")
 String buztoolPropertyFile  = config.getStringVariable("UCD_BUZTOOL_PROPERTY_FILE")
@@ -57,14 +57,14 @@ String containerMappingJSON = config.getStringVariable("UCD_CONTAINER_MAPPING")
 boolean ucdV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("UCD_V2_PACKAGE_FORMAT"))
 boolean preview             = "true".equalsIgnoreCase(config.getStringVariable("UCD_PREVIEW"))
 
-// ─── Resolve work directory from zBuilder build context ───────────────────────
+// --- Resolve work directory from zBuilder build context -----------------------
 
 String workDir = config.getStringVariable("BUILD_OUTPUT_DIR") ?: config.getStringVariable("workDir")
-assert workDir : "Missing build context variable BUILD_OUTPUT_DIR (or workDir) — cannot locate build report"
+assert workDir : "Missing build context variable BUILD_OUTPUT_DIR (or workDir) - cannot locate build report"
 
 String buildReportPath = "${workDir}/BuildReport.json"
 
-// ─── Parse the build report ───────────────────────────────────────────────────
+// --- Parse the build report ---------------------------------------------------
 
 println "** CreateUCDComponentVersion: Reading build report ${buildReportPath}"
 def buildReport = BuildReport.parse(new FileInputStream(buildReportPath))
@@ -72,7 +72,7 @@ def buildReport = BuildReport.parse(new FileInputStream(buildReportPath))
 /*
  * HashMap key: DeployableArtifact (member + deployType)
  * HashMap value: [container, buildReport, record, rank]
- * Last-write-wins for duplicates — rank is always 1 here (single report).
+ * Last-write-wins for duplicates - rank is always 1 here (single report).
  */
 Map<DeployableArtifact, List> tempBuildOutputsMap = [:]
 
@@ -155,7 +155,7 @@ if (buildOutputsMap.isEmpty()) {
     return 0
 }
 
-// ─── Generate shiplist XML ────────────────────────────────────────────────────
+// --- Generate shiplist XML ----------------------------------------------------
 
 println "** CreateUCDComponentVersion: Generating UCD shiplist file"
 
@@ -217,7 +217,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
                         }
                     }
                 } else if (!ZFile.exists("//'$container(${artifact.file})'")) {
-                    println "*! $container(${artifact.file}) does not exist — skipped"
+                    println "*! $container(${artifact.file}) does not exist - skipped"
                 }
             }
         } else if (rec.getType() == "USS_RECORD") {
@@ -244,7 +244,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
                         }
                     }
                 } else if (!Files.exists(Paths.get("${rootDir}/${file}"))) {
-                    println "*! ${rootDir}/${file} does not exist — skipped"
+                    println "*! ${rootDir}/${file} does not exist - skipped"
                 }
             }
         } else if (rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_UNIX) {
@@ -264,7 +264,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
                     }
                 }
             } else {
-                println "*! ${targetPath} does not exist — skipped"
+                println "*! ${targetPath} does not exist - skipped"
             }
         } else if (rec.getType() == "DELETE_RECORD") {
             rec.getAttributeAsList("deletedBuildOutputs").each { deletedOutput ->
@@ -287,7 +287,7 @@ def shiplistFile = new File("${workDir}/shiplist.xml")
 shiplistFile.text = writer.toString()
 println "** CreateUCDComponentVersion: Shiplist written to ${workDir}/shiplist.xml"
 
-// ─── Invoke buztool.sh ────────────────────────────────────────────────────────
+// --- Invoke buztool.sh --------------------------------------------------------
 
 def buztoolCmd = ucdV2PackageFormat ? "createzosversion2" : "createzosversion"
 def cmd = [buztoolPath, buztoolCmd, "-c", component, "-s", "${workDir}/shiplist.xml", "-o", "${workDir}/buztool.output"]
@@ -298,7 +298,7 @@ if (versionName)          { cmd << "-v";    cmd << "\"${versionName}\"" }
 println "** CreateUCDComponentVersion: buztool command: ${cmd.join(' ')}"
 
 if (preview) {
-    println "** CreateUCDComponentVersion: Preview mode — buztool.sh not invoked."
+    println "** CreateUCDComponentVersion: Preview mode - buztool.sh not invoked."
     return 0
 }
 
@@ -318,7 +318,7 @@ if (rc == 0) {
 }
 return rc
 
-// ─── Helper methods ───────────────────────────────────────────────────────────
+// --- Helper methods -----------------------------------------------------------
 
 def getDatasetAndMember(String fullname) {
     def elements = fullname.split("[\\(\\)]")

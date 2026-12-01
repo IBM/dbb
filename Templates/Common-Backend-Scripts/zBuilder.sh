@@ -46,6 +46,9 @@
 # Date       Who Vers  Description
 # ---------- --- ----- --------------------------------------------------------------
 # 2026/08/04 DB  1.0.0 Initial Release - consolidates dbbBuild.sh and zBuilder.sh
+# 2026/11/23 DB  1.1.0 Integrate log preparation (utilities/prepareLogsUtils.sh):
+#                      new option -l and config item prepareLogs. Copy zBuilder
+#                      logs to the pipeline log directory regardless of build rc.
 #===================================================================================
 Help() {
     echo $PGM" - Invoke DBB zBuilder ("$PGMVERS")                       "
@@ -140,6 +143,14 @@ Help() {
     echo "                                                              "
     echo "                 Ex: /var/pipeline/secrets/artiRepo.password  "
     echo "                                                              "
+    echo "       -l                 - (Optional) Prepare the pipeline   "
+    echo "                             logs at the end of the script    "
+    echo "                             by packaging them into           "
+    echo "                             <workspace>/<logsDir>.tar,       "
+    echo "                             regardless of the build rc.      "
+    echo "                             Overrides prepareLogs=false in   "
+    echo "                             pipelineBackend.config           "
+    echo "                                                              "
     echo "       -v                 - (Optional) Verbose tracing        "
     echo "                                                              "
     exit 0
@@ -154,6 +165,7 @@ pipelineConfiguration="${SCRIPT_HOME}/pipelineBackend.config"
 # Utility scripts
 buildUtilities="${SCRIPT_HOME}/utilities/dbbzBuilderUtils.sh"
 baselineRefUtilities="${SCRIPT_HOME}/utilities/baselineRefUtils.sh"
+prepareLogsUtilities="${SCRIPT_HOME}/utilities/prepareLogsUtils.sh"
 fetchBuildDependenciesUtilities="${SCRIPT_HOME}/utilities/fetchBuildDependenciesUtils.sh"
 
 #
@@ -162,7 +174,7 @@ fetchBuildDependenciesUtilities="${SCRIPT_HOME}/utilities/fetchBuildDependencies
 #export BASH_XTRACEFD=1  # Write set -x trace to file descriptor
 
 PGM=$(basename "$0")
-PGMVERS="1.00"
+PGMVERS="1.10"
 USER=$USER
 SYS=$(uname -Ia)
 
@@ -243,6 +255,15 @@ if [ $rc -eq 0 ]; then
         source $baselineRefUtilities
     fi
 
+    # Read and import prepare logs utilities
+    if [ ! -f "${prepareLogsUtilities}" ]; then
+        rc=8
+        ERRMSG=$PGM": [ERROR] DBB-Build internal utilities (${prepareLogsUtilities}) was not found. rc="$rc
+        echo $ERRMSG
+    else
+        source $prepareLogsUtilities
+    fi
+
     # Read and import fetch build dependencies utilities
     if [ ! -f "${fetchBuildDependenciesUtilities}" ]; then
         rc=8
@@ -253,7 +274,7 @@ if [ $rc -eq 0 ]; then
     #
     # Get Options
     if [ $rc -eq 0 ]; then
-        while getopts "h:w:a:b:q:p:t:i:r:u:s:v" opt; do
+        while getopts "h:w:a:b:q:p:t:i:r:u:s:vl" opt; do
             case $opt in
             h)
                 Help
@@ -361,6 +382,10 @@ if [ $rc -eq 0 ]; then
                 ;;
             v)
                 Verbose=1
+                ;;
+            l)
+                # CLI wins: the config is already sourced, so this overrides prepareLogs from pipelineBackend.config
+                prepareLogs=true
                 ;;
             q)
                 argument="$OPTARG"
@@ -559,6 +584,11 @@ if [ $rc -eq 0 ]; then
         echo $PGM": [INFO] **         DBB Logger: No"
     fi
     echo $PGM": [INFO] **   Pipeline Log Dir:" ${outDir}
+    if [ "${prepareLogs}" = "true" ]; then
+        echo $PGM": [INFO] **       Prepare Logs: Yes"
+    else
+        echo $PGM": [INFO] **       Prepare Logs: No"
+    fi
     if [ ! -z "${zBuilderPublishArtifactRepositoryUser}" ]; then
         echo $PGM": [INFO] **  ArtifactRepo User:" ${zBuilderPublishArtifactRepositoryUser}
     fi
@@ -612,7 +642,8 @@ if [ $rc -eq 0 ]; then
     ${CMD}
     rc=$?
 
-    if [ $rc -eq 0 ]; then
+    # Copy the zBuilder logs regardless of the build return code
+    if [ -d "${zBuilderLogDir}" ] && [ -n "$(ls -A "${zBuilderLogDir}" 2>/dev/null)" ]; then
         cp ${zBuilderLogDir}/* ${outDir}
         ERRMSG=$PGM": [INFO] Copied build logs from ${zBuilderLogDir} to ${outDir}. rc="$rc
         echo $ERRMSG
@@ -651,6 +682,18 @@ if [ $rc -eq 0 ]; then
         ERRMSG=$PGM": [ERROR] DBB Build Error. Check Console and Build Log for details. rc="$rc
         echo $ERRMSG
         rc=8
+    fi
+fi
+
+#
+# Prepare the pipeline logs (opt-in via prepareLogs config item or -l), regardless of the build rc.
+# The function never exits and its return value is deliberately not assigned to rc,
+# so that the exit code of this script is identical with and without the flag.
+if [ "${prepareLogs}" = "true" ]; then
+    if [ -n "${Workspace}" ]; then
+        prepareLogs
+    else
+        echo $PGM": [WARNING] Prepare Logs skipped, because the workspace (-w) is not set."
     fi
 fi
 
