@@ -149,7 +149,7 @@ Artifact Name |  Description | Script details
 [ucdPackage.sh](ucdPackaging.sh) | Pipeline Shell Script to publish to UCD Code Station binary repository using the [CreateUCDComponentVersion zBuilder task](../../zBuilder/extensions/CreateUCDComponentVersion) | [script details](#ucdpackagingsh)
 [wazideploy-generate.sh](wazideploy-generate.sh) | Pipeline Shell Script to generate a Deployment Plan to be used with Wazi Deploy | [script details](#wazideploy-generatesh)
 [wazideploy-deploy.sh](wazideploy-deploy.sh) | Pipeline Shell Script to trigger a deployment of a package based on Deployment Plan with Wazi Deploy | [script details](#wazideploy-deploysh)
-[wazideploy-evidence.sh](wazideploy-evidence.sh) | Pipeline Shell Script to query the Wazi Deploy Evidence YAML file and create a deployment report | [script details](#wazideploy-evidencesh)
+[wazideploy-evidence.sh](wazideploy-evidence.sh) | Optional Pipeline Shell Script to query the Wazi Deploy Evidence YAML file and create a custom deployment report. Not required for the default HTML report, which `wazideploy-deploy.sh` produces (Wazi Deploy 3.0.8+) | [script details](#wazideploy-evidencesh)
 [ucdDeploy.sh](ucdDeploy.sh) | Pipeline Shell Script to trigger a UCD Deployment via its REST interface using the [DeployUCDComponentVersion groovy script](https://github.com/IBM/dbb/tree/main/Pipeline/DeployUCDComponentVersion) | [script details](#ucddeploysh)
 [generateCleanupCommands.sh](generateCleanupCommands.sh) | Pipeline Shell Script to generate necessary DBB Metadatastore cleanup tasks including the deletion of the build datasets. | [script details](#generatecleanupcommandssh)
 [deleteWorkspace.sh](deleteWorkspace.sh) | Pipeline Shell Script to delete the working directory on Unix System Services. | [script details](#deleteworkspacesh)
@@ -545,7 +545,7 @@ ucdPackaging.sh: [INFO] dbb build ucd --buztool /var/ucd-agent/bin/buztool.sh --
 
 ## Deployment Stage
 
-Depending on the selected Deployment tool, select either from the scripts for IBM Wazi Deploy ([wazideploy-generate.sh](#wazideploy-generatesh), [wazideploy-deploy.sh](#wazideploy-deploysh) and [wazideploy-generate.sh](#wazideploy-evidencesh)) or [UCD deployment](#ucddeploysh) to submit a deployment request in IBM UrbanCode Deploy.
+Depending on the selected Deployment tool, select either from the scripts for IBM Wazi Deploy ([wazideploy-generate.sh](#wazideploy-generatesh) and [wazideploy-deploy.sh](#wazideploy-deploysh), and optionally [wazideploy-evidence.sh](#wazideploy-evidencesh) for custom reports) or [UCD deployment](#ucddeploysh) to submit a deployment request in IBM UrbanCode Deploy.
 
 
 ### wazideploy-generate.sh
@@ -641,6 +641,8 @@ If the `publish` parameter defined in the pipelineBackend.config file is set to 
 
 If the optional `wdSharedEvidencesPath` setting is configured in `pipelineBackend.config`, a timestamped copy of the evidence file is stored centrally after a successful deployment. This is intended for use with IBM Developer for z/OS on VS Code MCP tooling to enable Wazi Deploy analytics.
 
+Since Wazi Deploy 3.0.8, the Wazi Deploy Deploy command automatically generates an HTML deployment report at the end of every deployment run. The report is saved in the same directory as the evidence file, with the same file name and the extension `.html`. For example, the evidence file `deploy/evidences/evidence.yaml` results in the report `deploy/evidences/evidence.html`. The report location can't be configured. After the deployment, the script prints the location of the report as `[INFO] Wazi Deploy HTML report: <path>`. Pipelines publish this file instead of running a separate [wazideploy-evidence.sh](#wazideploy-evidencesh) step.
+
 #### Invocation
 
 The `wazideploy-deploy.sh` script can be invoked as follows:
@@ -673,7 +675,7 @@ CLI parameter | Description
 -p `<deploymentPlan>` | (Optional) Absolute or relative path to the **Deployment Plan** file, generated based on the content of the input package. If not specified, the location of the deployment plan is obtained from the `pipelineBackend.config`.
 -e `<environmentFile>` | (Optional) Absolute or relative path to **Environment File**, that describes the target z/OS environment. If a relative path is provided, the environment file is located based on the setting `wdEnvironmentConfigurations` in `pipelineBackend.config`.
 -i `<packageInputFile>` | **Package Input File** package that is to be deployed. If a relative file path is provided, the file is assumed to be located in the `<workspace directory>/<logsDir>`.
--l `<evidenceFile>` | (Optional) Absolute or relative path to the **Evidence File** that will contain the logs of all Wazi Deploy tasks. If not specified, evidence file location will be obtained from the `pipelineBackend.config`.
+-l `<evidenceFile>` | (Optional) Absolute or relative path to the **Evidence File** that will contain the logs of all Wazi Deploy tasks. The built-in HTML report is saved next to it with the extension `.html`. If not specified, evidence file location will be obtained from the `pipelineBackend.config`.
 -d | (Optional) Debug tracing flag. Used to produce additional tracing with Wazi Deploy.
 
 #### Output
@@ -725,6 +727,9 @@ wazideploy-deploy -wf /u/ado/workspace/MortgageApplication/main/build-20259611.1
 *** Perform CICS NEWCOPY on WDEPLOY.MORTGAGE.INT.LOAD(EPSMORT) on sysplex 'CICS01'
 *** Perform CICS NEWCOPY on WDEPLOY.MORTGAGE.INT.LOAD(EPSMLIS) on sysplex 'CICS01'
 ** Evidences saved in /u/ado/workspace/MortgageApplication/main/build-20259611.13/logs/evidence.yaml
+** Reports saved in /u/ado/workspace/MortgageApplication/main/build-20259611.13/logs/evidence.html
+wazideploy-deploy.sh: Wazi Deploy completed with rc=0
+wazideploy-deploy.sh: [INFO] Wazi Deploy HTML report: /u/ado/workspace/MortgageApplication/main/build-20259611.13/logs/evidence.html
 
 </details>
 
@@ -732,6 +737,9 @@ wazideploy-deploy -wf /u/ado/workspace/MortgageApplication/main/build-20259611.1
 ### wazideploy-evidence.sh
 
 This script invokes the Wazi Deploy Evidence command to generate a Deployment report from the Wazi Deploy Evidence YAML file created by the Wazi Deploy Deploy command.
+
+> [!NOTE]
+> This script is **optional**. Since Wazi Deploy 3.0.8, the Wazi Deploy Deploy command automatically saves an HTML report next to the evidence file (see [wazideploy-deploy.sh](#wazideploy-deploysh)), and the pipeline templates publish that report. Use `wazideploy-evidence.sh` only if you need a report that is based on a custom query template or renderer (`wdQueryTemplate` and `wdReportRenderer` in `pipelineBackend.config`).
 
 #### Invocation
 
