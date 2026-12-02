@@ -8,48 +8,48 @@ import com.ibm.jzos.ZFile
 import java.nio.file.*
 
 /*
- * CreateUCDComponentVersion - zBuilder custom Groovy task
+ * CreateIDDComponentVersion - zBuilder custom Groovy task
  *
- * Reads the DBB build report produced by the current build, generates a UCD
- * shiplist XML file, and invokes buztool.sh to create a new UCD component version.
+ * Reads the DBB build report produced by the current build, generates an IDD
+ * shiplist XML file, and invokes buztool.sh to create a new IDD component version.
  *
  * Required build context variables (set via dbb-build.yaml or dbb-app.yaml):
- *   UCD_BUZTOOL_PATH          - Absolute USS path to buztool.sh
- *   UCD_COMPONENT             - Name of the UCD component to create a version in
+ *   IDD_BUZTOOL_PATH          - Absolute USS path to buztool.sh
+ *   IDD_COMPONENT             - Name of the IDD component to create a version in
  *
  * Optional build context variables:
- *   UCD_VERSION_NAME          - Explicit version name (default: auto-assigned by UCD)
- *   UCD_BUZTOOL_PROPERTY_FILE - Absolute path to the buztool property file (-prop). Required for the v2 package
+ *   IDD_VERSION_NAME          - Explicit version name (default: auto-assigned by IDD)
+ *   IDD_BUZTOOL_PROPERTY_FILE - Absolute path to the buztool property file (-prop). Required for the v2 package
  *                               format, because it maps each deployType to a copy type, e.g. deploytype.JCL=TEXT
- *   UCD_V2_PACKAGE_FORMAT     - Set to "true" to use createzosversion2 / UCD packaging format v2
- *   UCD_PIPELINE_URL          - URL to the CI pipeline build result (added as component version property)
- *   UCD_PULL_REQUEST_URL      - URL to the pull/merge request (added as component version property)
- *   UCD_GIT_BRANCH            - Git branch name (added as component version property)
- *   UCD_GIT_COMMIT_URL_PREFIX - Git provider commit URL prefix for traceability links
- *   UCD_GIT_TREE_URL_PREFIX   - Git provider tree URL prefix for source traceability links
+ *   IDD_V2_PACKAGE_FORMAT     - Set to "true" to use createzosversion2 / IDD packaging format v2
+ *   IDD_PIPELINE_URL          - URL to the CI pipeline build result (added as component version property)
+ *   IDD_PULL_REQUEST_URL      - URL to the pull/merge request (added as component version property)
+ *   IDD_GIT_BRANCH            - Git branch name (added as component version property)
+ *   IDD_GIT_COMMIT_URL_PREFIX - Git provider commit URL prefix for traceability links
+ *   IDD_GIT_TREE_URL_PREFIX   - Git provider tree URL prefix for source traceability links
  *   EXECUTE_BUZTOOL           - Boolean, default true. Set to false to generate the shiplist without invoking buztool.sh
  *
- * See CreateUCDComponentVersion.yaml for a sample variable configuration.
+ * See CreateIDDComponentVersion.yaml for a sample variable configuration.
  */
 
 // --- Read required build context variables ------------------------------------
 
-String buztoolPath  = config.getStringVariable("UCD_BUZTOOL_PATH")
-String component    = config.getStringVariable("UCD_COMPONENT")
+String buztoolPath  = config.getStringVariable("IDD_BUZTOOL_PATH")
+String component    = config.getStringVariable("IDD_COMPONENT")
 
-assert buztoolPath : "Missing required build context variable: UCD_BUZTOOL_PATH"
-assert component   : "Missing required build context variable: UCD_COMPONENT"
+assert buztoolPath : "Missing required build context variable: IDD_BUZTOOL_PATH"
+assert component   : "Missing required build context variable: IDD_COMPONENT"
 
 // --- Read optional build context variables ------------------------------------
 
-String versionName          = config.getStringVariable("UCD_VERSION_NAME")
-String buztoolPropertyFile  = config.getStringVariable("UCD_BUZTOOL_PROPERTY_FILE")
-String pipelineURL          = config.getStringVariable("UCD_PIPELINE_URL")
-String pullRequestURL       = config.getStringVariable("UCD_PULL_REQUEST_URL")
-String gitBranch            = config.getStringVariable("UCD_GIT_BRANCH")
-String gitCommitURLPrefix   = config.getStringVariable("UCD_GIT_COMMIT_URL_PREFIX")
-String gitTreeURLPrefix     = config.getStringVariable("UCD_GIT_TREE_URL_PREFIX")
-boolean ucdV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("UCD_V2_PACKAGE_FORMAT"))
+String versionName          = config.getStringVariable("IDD_VERSION_NAME")
+String buztoolPropertyFile  = config.getStringVariable("IDD_BUZTOOL_PROPERTY_FILE")
+String pipelineURL          = config.getStringVariable("IDD_PIPELINE_URL")
+String pullRequestURL       = config.getStringVariable("IDD_PULL_REQUEST_URL")
+String gitBranch            = config.getStringVariable("IDD_GIT_BRANCH")
+String gitCommitURLPrefix   = config.getStringVariable("IDD_GIT_COMMIT_URL_PREFIX")
+String gitTreeURLPrefix     = config.getStringVariable("IDD_GIT_TREE_URL_PREFIX")
+boolean iddV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("IDD_V2_PACKAGE_FORMAT"))
 // EXECUTE_BUZTOOL is a boolean (true or "true" in yaml), defaults to true. Only an explicit false skips buztool.sh
 boolean executeBuztool      = !"false".equalsIgnoreCase(config.getVariable("EXECUTE_BUZTOOL")?.toString())
 
@@ -58,7 +58,7 @@ assert workDir : "Missing build context variable: LOGS - cannot write the shipli
 
 // --- Collect the build outputs from the build report -------------------------
 
-println "** CreateUCDComponentVersion: Reading build report from context"
+println "** CreateIDDComponentVersion: Reading build report from context"
 def buildReport = BuildReportFactory.getBuildReport()
 def records     = buildReport.getRecords()
 
@@ -83,7 +83,7 @@ def deleteRecords = records.findAll { it.getType() == "DELETE_RECORD" }
 
 // --- Generate shiplist XML ----------------------------------------------------
 
-println "** CreateUCDComponentVersion: Generating UCD shiplist file"
+println "** CreateIDDComponentVersion: Generating IDD shiplist file"
 
 def buildResult = records.find { it.getType() == DefaultRecordFactory.TYPE_BUILD_RESULT }
 def buildResultRecord = records.find {
@@ -123,7 +123,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
             println "   Shiplist entry: ${output.dataset} deployType=${output.deployType}"
             entryCount++
             def githash = resolveGitHash(memberName, buildResultProperties, rec.getFile())
-            container(getContainerAttributes(dsName, ucdV2PackageFormat, output.deployType)) {
+            container(getContainerAttributes(dsName, iddV2PackageFormat, output.deployType)) {
                 resource(name: memberName, type: "PDSMember", deployType: output.deployType) {
                     property(name: "buildcommand", value: rec.getCommand())
                     if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE)
@@ -230,7 +230,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
             def (dsName, memberName) = getDatasetAndMember(cleansed)
             deleted {
                 // a delete record has no deployType, the last qualifier of the dataset is used (e.g. LOAD, DBRM)
-                container(getContainerAttributes(dsName, ucdV2PackageFormat, dsName.tokenize('.').last())) {
+                container(getContainerAttributes(dsName, iddV2PackageFormat, dsName.tokenize('.').last())) {
                     resource(name: memberName, type: "PDSMember")
                 }
             }
@@ -239,30 +239,30 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
 }
 
 if (entryCount == 0) {
-    println "** CreateUCDComponentVersion: No deployable outputs found in build report. Skipping."
+    println "** CreateIDDComponentVersion: No deployable outputs found in build report. Skipping."
     return 0
 }
 
 def shiplistFile = new File("${workDir}/shiplist.xml")
 shiplistFile.text = writer.toString()
-println "** CreateUCDComponentVersion: Shiplist written to ${workDir}/shiplist.xml"
+println "** CreateIDDComponentVersion: Shiplist written to ${workDir}/shiplist.xml"
 
 // --- Invoke buztool.sh --------------------------------------------------------
 
-def buztoolCmd = ucdV2PackageFormat ? "createzosversion2" : "createzosversion"
+def buztoolCmd = iddV2PackageFormat ? "createzosversion2" : "createzosversion"
 def cmd = [buztoolPath, buztoolCmd, "-c", component, "-s", "${workDir}/shiplist.xml", "-o", "${workDir}/buztool.output"]
 if (buztoolPropertyFile)  { cmd << "-prop"; cmd << buztoolPropertyFile }
 if (versionName)          { cmd << "-v";    cmd << "\"${versionName}\"" }
 
-println "** CreateUCDComponentVersion: buztool command: ${cmd.join(' ')}"
+println "** CreateIDDComponentVersion: buztool command: ${cmd.join(' ')}"
 
 if (!executeBuztool) {
-    println "** CreateUCDComponentVersion: EXECUTE_BUZTOOL=false - buztool.sh not invoked."
+    println "** CreateIDDComponentVersion: EXECUTE_BUZTOOL=false - buztool.sh not invoked."
     return 0
 }
 
 // The v2 package format needs the deployType to copyType mapping (deploytype.<TYPE>=EXEC|BINARY|TEXT) of the property file
-assert !ucdV2PackageFormat || buztoolPropertyFile : "Missing build context variable UCD_BUZTOOL_PROPERTY_FILE, required for UCD_V2_PACKAGE_FORMAT=true"
+assert !iddV2PackageFormat || buztoolPropertyFile : "Missing build context variable IDD_BUZTOOL_PROPERTY_FILE, required for IDD_V2_PACKAGE_FORMAT=true"
 
 StringBuffer stdout = new StringBuffer(); StringBuffer stderr = new StringBuffer()
 def proc = cmd.execute()
@@ -271,12 +271,12 @@ println stdout.toString()
 
 def rc = proc.exitValue()
 if (rc == 0) {
-    println "** CreateUCDComponentVersion: buztool output properties:"
+    println "** CreateIDDComponentVersion: buztool output properties:"
     def outProps = new Properties()
     new File("${workDir}/buztool.output").withInputStream { outProps.load(it) }
     outProps.each { k, v -> println "   $k -> $v" }
 } else {
-    println "*! CreateUCDComponentVersion: buztool.sh failed (rc=${rc})\n${stderr}"
+    println "*! CreateIDDComponentVersion: buztool.sh failed (rc=${rc})\n${stderr}"
 }
 return rc
 
