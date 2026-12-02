@@ -18,6 +18,10 @@
 #                  full build creating a local package tar (zBuilder lifecycle
 #                  'package'), followed by wazideploy-generate.sh using the local tar
 #                  file as package input
+#              - testMortgageApplication-Main-Ucd-Build-2
+#                  full build creating a local package tar and the IBM DevOps Deploy (IDD)
+#                  shiplist with the zBuilder extension CreateIDDComponentVersion
+#                  (zBuilder lifecycle 'ucd')
 #
 # SYNTAX: export PIPELINE_WORKSPACE=<existing directory>
 #         bash testGenericWrapper.sh
@@ -77,6 +81,10 @@
 #                      with the local package tar, without the artifact repository.
 # 2026/12/01 DB  2.2.1 Locate the package tar in <workspace>/logs/packages/deployment
 #                      by build identifier.
+# 2026/12/02 DB  2.3.0 Add testMortgageApplication-Main-Ucd-Build-2, which runs the
+#                      zBuilder lifecycle 'ucd' (Package and the zBuilder extension
+#                      CreateIDDComponentVersion) and verifies the generated shiplist.xml.
+#                      The extension files are staged into DBB_BUILD.
 #====================================================================================
 
 #====================================================================================
@@ -98,6 +106,7 @@ buildTypeOverride=""   # set by the test scenario - zBuilder lifecycle (see dbb-
 uniqueWorkspaceId=""   # set by the test scenario - workspace below PIPELINE_WORKSPACE
 buildIdentifier=""     # set by the test scenario - optional build identifier (zBuilder.sh -i)
 packageTar=""          # set by findPackageTar - local package tar created by the build
+shiplistFile=""        # set by findUcdShiplist - IDD shiplist created by the CreateIDDComponentVersion task
 testCounter=0          # counter of the executed test scenarios
 testSummary=""         # String to collect the overall test summary
 rc=0                   # Internal RC
@@ -235,6 +244,52 @@ runWaziDeployGenerate() {
     submitCmd
 }
 
+# Stages the zBuilder extension CreateIDDComponentVersion into DBB_BUILD, because the
+# yaml file is included by dbb-build.yaml and the groovy script is discovered in
+# $DBB_BUILD/groovy. The staged files are ignored by git (see root .gitignore).
+stageCreateIDDComponentVersion() {
+    extensionDir="${cloneRootDir}/zBuilder/extensions/CreateIDDComponentVersion"
+
+    cmdStr="mkdir -p ${DBB_BUILD}/groovy"
+    submitCmd
+    rc=$?
+
+    if [ $rc -eq 0 ]; then
+        cmdStr="cp ${extensionDir}/CreateIDDComponentVersion.yaml ${DBB_BUILD}/"
+        submitCmd
+        rc=$?
+    fi
+
+    if [ $rc -eq 0 ]; then
+        cmdStr="cp ${extensionDir}/groovy/CreateIDDComponentVersion.groovy ${DBB_BUILD}/groovy/"
+        submitCmd
+        rc=$?
+    fi
+
+    return $rc
+}
+
+# Locates the shiplist.xml created by the CreateIDDComponentVersion task.
+# zBuilder.sh copies the zBuilder logs to <workspace>/logs. The logs folder of the application
+# in the clone keeps the files of previous runs. Therefore only files newer than the marker file
+# created before the build are considered.
+# Requires: marker file $PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start
+# Sets: shiplistFile
+findUcdShiplist() {
+    shiplistFile=""
+    logsDir="$PIPELINE_WORKSPACE/$uniqueWorkspaceId/logs"
+
+    shiplistFile=$(find "${logsDir}" -name "shiplist.xml" -newer "$PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start" 2>/dev/null | head -1)
+
+    if [ -z "${shiplistFile}" ]; then
+        echo "$PGM: [ERROR] No shiplist.xml created by the build found in ${logsDir}. rc=8"
+        return 8
+    fi
+
+    echo "$PGM: [INFO] Found IDD shiplist ${shiplistFile}."
+    return 0
+}
+
 #====================================================================================
 # Test scenario
 #====================================================================================
@@ -305,6 +360,51 @@ testMortgageApplication-Main-Pkg-Build-1() {
     buildIdentifier=""
 }
 
+testMortgageApplication-Main-Ucd-Build-2() {
+    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Ucd-Build-2."
+    # test configuration
+    branch="main"
+    pipelineType="build"
+    buildTypeOverride="ucd" # zBuilder lifecycle 'ucd', Package and CreateIDDComponentVersion (see dbb-build.yaml)
+    setUniqueWorkspaceId
+    buildIdentifier="${uniqueWorkspaceId##*/build-}" # counter and timestamp
+
+    echo "Prepare Workspace"
+    echo "-------------"
+    prepareWorkspace
+    rc=$?
+    echo "rc=$rc"
+
+    if [ $rc -eq 0 ]; then
+        touch "$PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start"
+        sleep 1 # make sure the files of the build are newer than the marker file
+        echo "Perform Build"
+        echo "-------------"
+        runDBBBuild
+        rc=$?
+        echo "rc=$rc"
+    fi
+
+    if [ $rc -eq 0 ]; then
+        echo "Locate local package tar"
+        echo "-------------"
+        findPackageTar
+        rc=$?
+        echo "rc=$rc"
+    fi
+
+    if [ $rc -eq 0 ]; then
+        echo "Locate IDD shiplist"
+        echo "-------------"
+        findUcdShiplist
+        rc=$?
+        echo "rc=$rc"
+    fi
+
+    # reset
+    buildIdentifier=""
+}
+
 # Runs a test scenario and adds the result to the test summary
 # $1 - name of the test scenario function
 runTest() {
@@ -320,12 +420,23 @@ runTest() {
 # Execution of the test scenarios, stops after the first failed scenario
 #====================================================================================
 
+# dbb-build.yaml includes CreateIDDComponentVersion.yaml, so the extension is needed by all scenarios
+echo "Stage extension CreateIDDComponentVersion"
+echo "-------------"
+stageCreateIDDComponentVersion
+rc=$?
+echo "rc=$rc"
+
 if [ $rc -eq 0 ]; then
     runTest testMortgageApplication-Main-Bld-Build-0
 fi
 
 if [ $rc -eq 0 ]; then
     runTest testMortgageApplication-Main-Pkg-Build-1
+fi
+
+if [ $rc -eq 0 ]; then
+    runTest testMortgageApplication-Main-Ucd-Build-2
 fi
 
 # print test summary
