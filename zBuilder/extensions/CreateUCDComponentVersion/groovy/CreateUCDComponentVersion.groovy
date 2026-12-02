@@ -4,7 +4,6 @@ import com.ibm.dbb.build.*
 import com.ibm.dbb.build.report.*
 import com.ibm.dbb.build.report.records.*
 import groovy.xml.MarkupBuilder
-import groovy.json.JsonSlurper
 import com.ibm.jzos.ZFile
 import java.nio.file.*
 
@@ -20,11 +19,9 @@ import java.nio.file.*
  *
  * Optional build context variables:
  *   UCD_VERSION_NAME          - Explicit version name (default: auto-assigned by UCD)
- *   UCD_BUZTOOL_PROPERTY_FILE - Absolute path to buztool property file (replaces -ar, UCD 7.1+)
- *   UCD_ARTIFACT_REPOSITORY   - Absolute path to artifact repository server connection file (deprecated)
+ *   UCD_BUZTOOL_PROPERTY_FILE - Absolute path to the buztool property file (-prop). Required for the v2 package
+ *                               format, because it maps each deployType to a copy type, e.g. deploytype.JCL=TEXT
  *   UCD_V2_PACKAGE_FORMAT     - Set to "true" to use createzosversion2 / UCD packaging format v2
- *   UCD_CONTAINER_MAPPING     - JSON map of last-level dataset qualifiers to deployType for v2 format
- *                               e.g. {"LOAD":"LOAD","DBRM":"DBRM","JCL":"TEXT"}
  *   UCD_PIPELINE_URL          - URL to the CI pipeline build result (added as component version property)
  *   UCD_PULL_REQUEST_URL      - URL to the pull/merge request (added as component version property)
  *   UCD_GIT_BRANCH            - Git branch name (added as component version property)
@@ -47,13 +44,11 @@ assert component   : "Missing required build context variable: UCD_COMPONENT"
 
 String versionName          = config.getStringVariable("UCD_VERSION_NAME")
 String buztoolPropertyFile  = config.getStringVariable("UCD_BUZTOOL_PROPERTY_FILE")
-String artifactRepository   = config.getStringVariable("UCD_ARTIFACT_REPOSITORY")
 String pipelineURL          = config.getStringVariable("UCD_PIPELINE_URL")
 String pullRequestURL       = config.getStringVariable("UCD_PULL_REQUEST_URL")
 String gitBranch            = config.getStringVariable("UCD_GIT_BRANCH")
 String gitCommitURLPrefix   = config.getStringVariable("UCD_GIT_COMMIT_URL_PREFIX")
 String gitTreeURLPrefix     = config.getStringVariable("UCD_GIT_TREE_URL_PREFIX")
-String containerMappingJSON = config.getStringVariable("UCD_CONTAINER_MAPPING")
 boolean ucdV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("UCD_V2_PACKAGE_FORMAT"))
 // EXECUTE_BUZTOOL is a boolean (true or "true" in yaml), defaults to true. Only an explicit false skips buztool.sh
 boolean executeBuztool      = !"false".equalsIgnoreCase(config.getVariable("EXECUTE_BUZTOOL")?.toString())
@@ -128,7 +123,7 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
             println "   Shiplist entry: ${output.dataset} deployType=${output.deployType}"
             entryCount++
             def githash = resolveGitHash(memberName, buildResultProperties, rec.getFile())
-            container(getContainerAttributes(dsName, ucdV2PackageFormat, containerMappingJSON)) {
+            container(getContainerAttributes(dsName, ucdV2PackageFormat, output.deployType)) {
                 resource(name: memberName, type: "PDSMember", deployType: output.deployType) {
                     property(name: "buildcommand", value: rec.getCommand())
                     if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE)
@@ -234,7 +229,8 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
             entryCount++
             def (dsName, memberName) = getDatasetAndMember(cleansed)
             deleted {
-                container(getContainerAttributes(dsName, ucdV2PackageFormat, containerMappingJSON)) {
+                // a delete record has no deployType, the last qualifier of the dataset is used (e.g. LOAD, DBRM)
+                container(getContainerAttributes(dsName, ucdV2PackageFormat, dsName.tokenize('.').last())) {
                     resource(name: memberName, type: "PDSMember")
                 }
             }
@@ -255,7 +251,6 @@ println "** CreateUCDComponentVersion: Shiplist written to ${workDir}/shiplist.x
 
 def buztoolCmd = ucdV2PackageFormat ? "createzosversion2" : "createzosversion"
 def cmd = [buztoolPath, buztoolCmd, "-c", component, "-s", "${workDir}/shiplist.xml", "-o", "${workDir}/buztool.output"]
-if (artifactRepository)   { cmd << "-ar";   cmd << artifactRepository }
 if (buztoolPropertyFile)  { cmd << "-prop"; cmd << buztoolPropertyFile }
 if (versionName)          { cmd << "-v";    cmd << "\"${versionName}\"" }
 
@@ -265,6 +260,9 @@ if (!executeBuztool) {
     println "** CreateUCDComponentVersion: EXECUTE_BUZTOOL=false - buztool.sh not invoked."
     return 0
 }
+
+// The v2 package format needs the deployType to copyType mapping (deploytype.<TYPE>=EXEC|BINARY|TEXT) of the property file
+assert !ucdV2PackageFormat || buztoolPropertyFile : "Missing build context variable UCD_BUZTOOL_PROPERTY_FILE, required for UCD_V2_PACKAGE_FORMAT=true"
 
 StringBuffer stdout = new StringBuffer(); StringBuffer stderr = new StringBuffer()
 def proc = cmd.execute()
@@ -294,17 +292,10 @@ def getDirectoryAndFile(String fullname) {
     return [p.getParent()?.toString() ?: ".", p.getFileName().toString()]
 }
 
-def getContainerAttributes(String ds, boolean v2, String mappingJSON) {
-    if (v2) {
-        String lastQual = ds.tokenize('.').last()
-        String deployType = lastQual
-        if (mappingJSON) {
-            def mapping = new JsonSlurper().parseText(mappingJSON)
-            deployType = mapping[lastQual] ?: lastQual
-        }
-        return [name: ds, type: "PDS", deployType: deployType]
-    }
-    return [name: ds, type: "PDS"]
+// The container of the v2 package format needs a deployType. Its copy type (EXEC, BINARY, TEXT)
+// is defined by the buztool property file (-prop), not by this task.
+def getContainerAttributes(String ds, boolean v2, String deployType) {
+    return v2 ? [name: ds, type: "PDS", deployType: deployType] : [name: ds, type: "PDS"]
 }
 
 def resolveGitHash(String memberName, def buildResultProperties, String sourceFile) {

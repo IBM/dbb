@@ -39,24 +39,26 @@ tasks:
       - name: UCD_VERSION_NAME
         value: "${BUILD_IDENTIFIER}"
 
-      # ── Optional ──────────────────────────────────────────────────────────────
-
-
-      # Absolute path to the buztool property file (UCD 7.1+, replaces UCD_ARTIFACT_REPOSITORY).
-      # - name: UCD_BUZTOOL_PROPERTY_FILE
-      #   value: "/var/ucd/agent/conf/artifactrepository/myapp.properties"
-
-      # Absolute path to the artifact repository server connection file (deprecated; use UCD_BUZTOOL_PROPERTY_FILE).
-      # - name: UCD_ARTIFACT_REPOSITORY
-      #   value: ""
-
       # Set to "true" to use UCD packaging format v2 (requires buztool createzosversion2).
-      # - name: UCD_V2_PACKAGE_FORMAT
-      #   value: "false"
+      - name: UCD_V2_PACKAGE_FORMAT
+        value: "true"
 
-      # JSON map of dataset last-level qualifiers to deployType (required for v2 format).
-      # - name: UCD_CONTAINER_MAPPING
-      #   value: '{"LOAD":"LOAD","DBRM":"DBRM","JCL":"TEXT","COPY":"TEXT"}'
+      # Absolute path to the buztool property file (-prop), required for the v2 package format.
+      # It maps each deployType of the build outputs to a copy type, for instance:
+      #   deploytype.JCL=TEXT
+      #   deploytype.CICSLOAD=EXEC
+      #   deploytype.CICSDBRM=BINARY
+      # By default LOAD is mapped to EXEC, OBJ and DBRM to BINARY and TEXT to TEXT.
+      # See https://www.ibm.com/docs/en/devops-deploy/8.2.2?topic=czcv-creating-zos-component-version-using-v2-package-format
+      - name: UCD_BUZTOOL_PROPERTY_FILE
+        value: "/var/ucd/agent/conf/artifactrepository/myapp.properties"
+
+      # Boolean, default true. Set to false to generate the shiplist without invoking buztool.sh,
+      # for instance for tests without a UCD agent.
+      - name: EXECUTE_BUZTOOL
+        value: false
+
+      # ── Optional ──────────────────────────────────────────────────────────────
 
       # URL to the CI pipeline build result — stored as a component version property.
       # - name: UCD_PIPELINE_URL
@@ -77,8 +79,3 @@ tasks:
       # Git tree URL prefix for source traceability links (e.g. https://github.com/org/repo/tree).
       # - name: UCD_GIT_TREE_URL_PREFIX
       #   value: ""
-
-      # Boolean, default true. Set to false to generate the shiplist without invoking buztool.sh,
-      # for instance for tests without a UCD agent.
-      # - name: EXECUTE_BUZTOOL
-      #   value: true
