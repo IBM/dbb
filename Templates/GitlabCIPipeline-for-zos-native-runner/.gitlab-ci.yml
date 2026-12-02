@@ -289,7 +289,7 @@ Build application:
                 exit ${RC}
             fi
 
-3-Create next release version:
+2-Create next release version:
     needs:
         - job: "1-Deploy to Production"
           artifacts: false
