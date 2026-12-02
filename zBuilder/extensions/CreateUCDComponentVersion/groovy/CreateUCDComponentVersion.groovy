@@ -57,17 +57,12 @@ String containerMappingJSON = config.getStringVariable("UCD_CONTAINER_MAPPING")
 boolean ucdV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("UCD_V2_PACKAGE_FORMAT"))
 boolean preview             = "true".equalsIgnoreCase(config.getStringVariable("UCD_PREVIEW"))
 
-// --- Resolve work directory from zBuilder build context -----------------------
-
-String workDir = config.getStringVariable("BUILD_OUTPUT_DIR") ?: config.getStringVariable("workDir")
-assert workDir : "Missing build context variable BUILD_OUTPUT_DIR (or workDir) - cannot locate build report"
-
-String buildReportPath = "${workDir}/BuildReport.json"
+String workDir = context.getStringVariable("LOGS")
 
 // --- Parse the build report ---------------------------------------------------
 
-println "** CreateUCDComponentVersion: Reading build report ${buildReportPath}"
-def buildReport = BuildReport.parse(new FileInputStream(buildReportPath))
+println "** CreateUCDComponentVersion: Reading build report from context"
+def buildReport = BuildReportFactory.getBuildReport()
 
 /*
  * HashMap key: DeployableArtifact (member + deployType)
@@ -179,15 +174,15 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
     if (buildResultProperties != null) buildResultProperties.each { property(name: it.key, value: it.value) }
 
     buildOutputsMap.each { artifact, info ->
-        def container = info[0]; def rec = info[2]
+        def containerName = info[0]; def rec = info[2]
 
         if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE || rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_PDS) {
             rec.getOutputs().each { output ->
-                def fullDs = container + "(" + artifact.file + ")"
-                if (fullDs == output.dataset && ZFile.exists("//'$container(${artifact.file})'")) {
-                    println "   Shiplist entry: $container(${artifact.file}) deployType=${output.deployType}"
+                def fullDs = containerName + "(" + artifact.file + ")"
+                if (fullDs == output.dataset && ZFile.exists("//'$containerName(${artifact.file})'")) {
+                    println "   Shiplist entry: $containerName(${artifact.file}) deployType=${output.deployType}"
                     def githash = resolveGitHash(artifact.file, buildResultProperties, rec.getFile())
-                    container(getContainerAttributes(container, ucdV2PackageFormat, containerMappingJSON)) {
+                    container(getContainerAttributes(containerName, ucdV2PackageFormat, containerMappingJSON)) {
                         resource(name: artifact.file, type: "PDSMember", deployType: output.deployType) {
                             property(name: "buildcommand", value: rec.getCommand())
                             if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE)
@@ -216,8 +211,8 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
                             }
                         }
                     }
-                } else if (!ZFile.exists("//'$container(${artifact.file})'")) {
-                    println "*! $container(${artifact.file}) does not exist - skipped"
+                } else if (!ZFile.exists("//'$containerName(${artifact.file})'")) {
+                    println "*! $containerName(${artifact.file}) does not exist - skipped"
                 }
             }
         } else if (rec.getType() == "USS_RECORD") {
@@ -347,4 +342,38 @@ def resolveGitHash(String memberName, def buildResultProperties, String sourceFi
     if (buildResultProperties == null || sourceFile == null) return ""
     def prop = buildResultProperties.find { it.key.contains(":githash:") && sourceFile.contains(it.key.substring(9)) }
     return prop?.getValue() ?: ""
+}
+
+class DeployableArtifact {
+    private final String file;
+    private final String deployType;
+    
+    DeployableArtifact(String file, String deployType) {
+        this.file = file;
+        this.deployType = deployType;
+    }
+
+    @Override
+    public int hashCode() {
+        String concatenation = file + "." + deployType;
+        return concatenation.hashCode();
+    }
+
+    public boolean equals(DeployableArtifact other) {
+        return other.file.equals(file) & other.deployType.equals(deployType);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        if (other instanceof DeployableArtifact) {
+            return equals((DeployableArtifact) other)
+        } else {
+            return false;
+        }
+    }
+
+    @Override
+    public String toString() {
+        return file + "." + deployType;
+    }
 }
