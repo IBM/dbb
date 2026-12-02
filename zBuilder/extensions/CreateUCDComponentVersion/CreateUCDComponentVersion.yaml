@@ -32,13 +32,15 @@ tasks:
 
       # Name of the UCD component to create a version in.
       - name: UCD_COMPONENT
-        value: "MyApplication"
+        value: "${APPLICATION}-Comp"
+
+
+      # Explicit UCD component version name. Leave empty to let UCD assign one.
+      - name: UCD_VERSION_NAME
+        value: "${BUILD_IDENTIFIER}"
 
       # ── Optional ──────────────────────────────────────────────────────────────
 
-      # Explicit UCD component version name. Leave empty to let UCD assign one.
-      # - name: UCD_VERSION_NAME
-      #   value: ""
 
       # Absolute path to the buztool property file (UCD 7.1+, replaces UCD_ARTIFACT_REPOSITORY).
       # - name: UCD_BUZTOOL_PROPERTY_FILE
@@ -76,6 +78,7 @@ tasks:
       # - name: UCD_GIT_TREE_URL_PREFIX
       #   value: ""
 
-      # Set to "true" to generate the shiplist without invoking buztool.sh.
-      # - name: UCD_PREVIEW
-      #   value: "false"
+      # Boolean, default true. Set to false to generate the shiplist without invoking buztool.sh,
+      # for instance for tests without a UCD agent.
+      # - name: EXECUTE_BUZTOOL
+      #   value: true

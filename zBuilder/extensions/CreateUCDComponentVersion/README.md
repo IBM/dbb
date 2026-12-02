@@ -53,7 +53,7 @@ Edit `CreateUCDComponentVersion.yaml` (or override in `dbb-app.yaml`) and set at
 | `UCD_GIT_BRANCH` | Optional | Git branch — stored as version property |
 | `UCD_GIT_COMMIT_URL_PREFIX` | Optional | Git commit URL prefix for traceability |
 | `UCD_GIT_TREE_URL_PREFIX` | Optional | Git tree URL prefix for source links |
-| `UCD_PREVIEW` | Optional | `"true"` to generate shiplist without calling buztool |
+| `EXECUTE_BUZTOOL` | Optional | Boolean, default `true`. Set to `false` to generate the shiplist without calling buztool |
 
 ### 3. Integrate with `dbb-build.yaml`
 
@@ -79,17 +79,15 @@ lifecycles:
 ## How It Works
 
 1. **Read configuration** — Required (`UCD_BUZTOOL_PATH`, `UCD_COMPONENT`) and optional variables are read from the build context.
-2. **Parse the build report** — Reads `BuildReport.json` from `BUILD_OUTPUT_DIR`. Collects `ExecuteRecord`, `CopyToPDSRecord`, USS/`CopyToUnixRecord`, and `DELETE_RECORD` entries. Filters out outputs with no `deployType` and `ZUNIT-TESTCASE` outputs.
-3. **Deduplicate** — When a build output and a delete record both reference the same member, the entry with the higher build-report rank wins.
-4. **Generate `shiplist.xml`** — Writes an XML shiplist to `$BUILD_OUTPUT_DIR/shiplist.xml`. Includes:
+2. **Read the build report** — Reads the in-memory build report of the current build (`BuildReportFactory.getBuildReport()`). The report is not modified. Collects `ExecuteRecord`, `CopyToPDSRecord`, `USS_RECORD`, `CopyToUnixRecord` and `DELETE_RECORD` entries. Outputs with no `deployType` and `ZUNIT-TESTCASE` outputs are ignored.
+3. **Generate `shiplist.xml`** — Writes one shiplist entry per output and one `<deleted>` entry per member listed in a `DELETE_RECORD`, and writes the XML shiplist to `$LOGS/shiplist.xml`. Outputs that no longer exist on the system are skipped. A delete entry is always written, also when the same member name was built again into another dataset. Includes:
    - Optional CI pipeline, pull-request, and git branch properties at the version level.
    - DBB build-result URL and build properties.
    - Per-artifact git hash traceability links when `UCD_GIT_COMMIT_URL_PREFIX` and `UCD_GIT_TREE_URL_PREFIX` are set.
-   - DB2 bind properties for `DBRM` outputs from `PropertiesRecord` entries.
    - Dependency inputs from `DependencySet` records.
-5. **Invoke buztool.sh** — Calls `buztool.sh createzosversion` (or `createzosversion2` for v2 format). Logs output properties from `buztool.output`. Returns the buztool exit code.
+4. **Invoke buztool.sh** — Calls `buztool.sh createzosversion` (or `createzosversion2` for v2 format). Logs output properties from `buztool.output`. Returns the buztool exit code.
 
-If no deployable outputs are found the task exits with `0` (no-op). In preview mode the shiplist is generated but `buztool.sh` is not called.
+If no shiplist entry is written, the task exits with `0` (no-op) and does not call `buztool.sh`. With `EXECUTE_BUZTOOL` set to `false` the shiplist is generated but `buztool.sh` is not called.
 
 ## Example: UCD Packaging Format v2
 

@@ -30,7 +30,7 @@ import java.nio.file.*
  *   UCD_GIT_BRANCH            - Git branch name (added as component version property)
  *   UCD_GIT_COMMIT_URL_PREFIX - Git provider commit URL prefix for traceability links
  *   UCD_GIT_TREE_URL_PREFIX   - Git provider tree URL prefix for source traceability links
- *   UCD_PREVIEW               - Set to "true" to generate shiplist without invoking buztool.sh
+ *   EXECUTE_BUZTOOL           - Boolean, default true. Set to false to generate the shiplist without invoking buztool.sh
  *
  * See CreateUCDComponentVersion.yaml for a sample variable configuration.
  */
@@ -55,115 +55,56 @@ String gitCommitURLPrefix   = config.getStringVariable("UCD_GIT_COMMIT_URL_PREFI
 String gitTreeURLPrefix     = config.getStringVariable("UCD_GIT_TREE_URL_PREFIX")
 String containerMappingJSON = config.getStringVariable("UCD_CONTAINER_MAPPING")
 boolean ucdV2PackageFormat  = "true".equalsIgnoreCase(config.getStringVariable("UCD_V2_PACKAGE_FORMAT"))
-boolean preview             = "true".equalsIgnoreCase(config.getStringVariable("UCD_PREVIEW"))
+// EXECUTE_BUZTOOL is a boolean (true or "true" in yaml), defaults to true. Only an explicit false skips buztool.sh
+boolean executeBuztool      = !"false".equalsIgnoreCase(config.getVariable("EXECUTE_BUZTOOL")?.toString())
 
 String workDir = context.getStringVariable("LOGS")
+assert workDir : "Missing build context variable: LOGS - cannot write the shiplist"
 
-// --- Parse the build report ---------------------------------------------------
+// --- Collect the build outputs from the build report -------------------------
 
 println "** CreateUCDComponentVersion: Reading build report from context"
 def buildReport = BuildReportFactory.getBuildReport()
+def records     = buildReport.getRecords()
 
-/*
- * HashMap key: DeployableArtifact (member + deployType)
- * HashMap value: [container, buildReport, record, rank]
- * Last-write-wins for duplicates - rank is always 1 here (single report).
- */
-Map<DeployableArtifact, List> tempBuildOutputsMap = [:]
+// Outputs without deployType, or of type ZUNIT-TESTCASE, are not deployable.
+// The filter is applied to the outputs and does not modify the build report.
+def isDeployable = { o -> o.deployType != null && o.deployType != 'ZUNIT-TESTCASE' }
 
-def executeRecords = buildReport.getRecords().findAll {
-    try {
-        (it.getType() == DefaultRecordFactory.TYPE_EXECUTE || it.getType() == DefaultRecordFactory.TYPE_COPY_TO_PDS) &&
-                !it.getOutputs().isEmpty()
-    } catch (Exception e) { false }
+// Outputs of the language tasks into PDS members (EXECUTE, COPY_TO_PDS)
+def pdsRecords = records.findAll {
+    (it.getType() == DefaultRecordFactory.TYPE_EXECUTE || it.getType() == DefaultRecordFactory.TYPE_COPY_TO_PDS) &&
+            !it.getOutputs().isEmpty()
 }
 
-// Drop outputs with no deployType or ZUNIT-TESTCASE
-executeRecords.each {
-    it.getOutputs().removeAll { o -> o.deployType == null || o.deployType == 'ZUNIT-TESTCASE' }
-}
+// Outputs into USS directories (AnyTypeRecord USS_RECORD, attribute "outputs" = [rootDir,file,deployType];...)
+def ussRecords = records.findAll { it.getType() == "USS_RECORD" }
 
-def ussRecords = buildReport.getRecords().findAll {
-    try { it.getType() == "USS_RECORD" } catch (Exception e) { false }
-}
+// Outputs copied to USS (Transfer task)
+def copyToUnixRecords = records.findAll { it.getType() == DefaultRecordFactory.TYPE_COPY_TO_UNIX && it.isOutput() }
 
-def copyToUnixRecords = buildReport.getRecords().findAll {
-    try { it.getType() == DefaultRecordFactory.TYPE_COPY_TO_UNIX && it.isOutput() } catch (Exception e) { false }
-}
-
-def deletions = buildReport.getRecords().findAll {
-    try { it.getType() == "DELETE_RECORD" } catch (Exception e) { false }
-}
-
-executeRecords.each { rec ->
-    rec.getOutputs().each { output ->
-        def (ds, member) = getDatasetAndMember(output.dataset)
-        tempBuildOutputsMap[new DeployableArtifact(member, output.deployType)] = [ds, buildReport, rec, 1]
-    }
-}
-
-ussRecords.each { rec ->
-    List<List<String>> outputs = []
-    rec.getAttribute("outputs").split(';').each { entry ->
-        outputs << entry.replaceAll('[\\[\\]]', '').split(',').toList()
-    }
-    outputs.each { output ->
-        String rootDir = output[0].trim(); String file = output[1].trim(); String deployType = output[2].trim()
-        tempBuildOutputsMap[new DeployableArtifact(file, deployType)] = [rootDir, buildReport, rec, 1]
-    }
-}
-
-copyToUnixRecords.each { rec ->
-    String targetPath = rec.getTargetPath(); String deployType = rec.getDeployType()
-    if (deployType && deployType != 'ZUNIT-TESTCASE') {
-        def targetFile = Paths.get(targetPath)
-        tempBuildOutputsMap[new DeployableArtifact(targetFile.getFileName().toString(), deployType)] =
-                [targetFile.getParent().toString(), buildReport, rec, 1]
-    }
-}
-
-deletions.each { rec ->
-    rec.getAttributeAsList("deletedBuildOutputs").each { deletedFile ->
-        String cleansed = ((String) deletedFile).replace('"', '')
-        tempBuildOutputsMap[new DeployableArtifact(cleansed, "DELETE")] = [deletedFile, buildReport, rec, 1]
-    }
-}
-
-// Remove superseded execute/copy entries that have a later-ranked DELETE entry (and vice-versa)
-Map<DeployableArtifact, List> buildOutputsMap = new HashMap<>(tempBuildOutputsMap)
-tempBuildOutputsMap.each { artifact, info ->
-    def rec = info[2]; def rank = info[3]
-    if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE || rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_PDS
-            || rec.getType() == "USS_RECORD" || rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_UNIX) {
-        def container = info[0]
-        def deleteKey = new DeployableArtifact(container + "(" + artifact.file + ")", "DELETE")
-        if (tempBuildOutputsMap.containsKey(deleteKey)) {
-            def deleteRank = tempBuildOutputsMap[deleteKey][3]
-            if (rank > deleteRank) buildOutputsMap.remove(deleteKey)
-            else                   buildOutputsMap.remove(artifact)
-        }
-    }
-}
-
-if (buildOutputsMap.isEmpty()) {
-    println "** CreateUCDComponentVersion: No deployable outputs found in build report. Skipping."
-    return 0
-}
+// Members deleted by the ProcessDeletedFiles task (AnyTypeRecord DELETE_RECORD)
+def deleteRecords = records.findAll { it.getType() == "DELETE_RECORD" }
 
 // --- Generate shiplist XML ----------------------------------------------------
 
 println "** CreateUCDComponentVersion: Generating UCD shiplist file"
 
-def buildResult = buildReport.getRecords().find { it.getType() == DefaultRecordFactory.TYPE_BUILD_RESULT }
-def buildResultRecord = buildReport.getRecords().find {
+def buildResult = records.find { it.getType() == DefaultRecordFactory.TYPE_BUILD_RESULT }
+def buildResultRecord = records.find {
     try { it.getType() == DefaultRecordFactory.TYPE_PROPERTIES && it.getId() == "DBB.BuildResultProperties" } catch (Exception e) {}
 }
 def buildResultProperties = buildResultRecord?.getProperties()
+
+int entryCount = 0          // number of shiplist entries written
+Set<String> written = []    // guards against listing the same output twice
 
 def writer = new StringWriter()
 writer.write("<?xml version=\"1.0\" encoding=\"CP037\"?>\n")
 def xml = new MarkupBuilder(writer)
 
+// Note: do not name local variables like the shiplist elements (container, resource, input, ...),
+// because the builder call would resolve to the variable instead of the element.
 xml.manifest(type: "MANIFEST_SHIPLIST") {
 
     if (pipelineURL)   property(name: "ci-pipelineUrl",      value: pipelineURL)
@@ -173,109 +114,137 @@ xml.manifest(type: "MANIFEST_SHIPLIST") {
     if (buildResult != null) property(name: "dbb-buildResultUrl", label: buildResult.getLabel(), value: buildResult.getUrl())
     if (buildResultProperties != null) buildResultProperties.each { property(name: it.key, value: it.value) }
 
-    buildOutputsMap.each { artifact, info ->
-        def containerName = info[0]; def rec = info[2]
+    // PDS members
+    pdsRecords.each { rec ->
+        rec.getOutputs().findAll(isDeployable).each { output ->
+            def (dsName, memberName) = getDatasetAndMember(output.dataset)
 
-        if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE || rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_PDS) {
-            rec.getOutputs().each { output ->
-                def fullDs = containerName + "(" + artifact.file + ")"
-                if (fullDs == output.dataset && ZFile.exists("//'$containerName(${artifact.file})'")) {
-                    println "   Shiplist entry: $containerName(${artifact.file}) deployType=${output.deployType}"
-                    def githash = resolveGitHash(artifact.file, buildResultProperties, rec.getFile())
-                    container(getContainerAttributes(containerName, ucdV2PackageFormat, containerMappingJSON)) {
-                        resource(name: artifact.file, type: "PDSMember", deployType: output.deployType) {
-                            property(name: "buildcommand", value: rec.getCommand())
-                            if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE)
-                                property(name: "buildoptions", value: rec.getOptions())
-                            if (githash) {
-                                property(name: "githash", value: githash)
-                                if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
-                            }
-                            def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getFile()}" : ""
-                            inputs(url: inputUrl) {
-                                input(name: rec.getFile(), compileType: "Main", url: inputUrl)
-                                def depSets = buildReport.getRecords().findAll {
-                                    it.getType() == DefaultRecordFactory.TYPE_DEPENDENCY_SET && it.getFile() == rec.getFile()
+            if (!ZFile.exists("//'${output.dataset}'")) {
+                println "*! ${output.dataset} does not exist - skipped"
+                return
+            }
+            if (!written.add("${output.dataset}.${output.deployType}")) return
+
+            println "   Shiplist entry: ${output.dataset} deployType=${output.deployType}"
+            entryCount++
+            def githash = resolveGitHash(memberName, buildResultProperties, rec.getFile())
+            container(getContainerAttributes(dsName, ucdV2PackageFormat, containerMappingJSON)) {
+                resource(name: memberName, type: "PDSMember", deployType: output.deployType) {
+                    property(name: "buildcommand", value: rec.getCommand())
+                    if (rec.getType() == DefaultRecordFactory.TYPE_EXECUTE)
+                        property(name: "buildoptions", value: rec.getOptions())
+                    if (githash) {
+                        property(name: "githash", value: githash)
+                        if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
+                    }
+                    def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getFile()}" : ""
+                    inputs(url: inputUrl) {
+                        input(name: rec.getFile(), compileType: "Main", url: inputUrl)
+                        def depSets = records.findAll {
+                            it.getType() == DefaultRecordFactory.TYPE_DEPENDENCY_SET && it.getFile() == rec.getFile()
+                        }
+                        Set<String> seen = []
+                        depSets.each { depSet ->
+                            depSet.getAllDependencies().each { dep ->
+                                if (dep.isResolved() && !seen.contains(dep.getLname()) && dep.getFile() != rec.getFile()) {
+                                    def dUrl = (dep.getFile() && (dep.getCategory() == "COPY" || dep.getCategory() == "SQL INCLUDE") && githash && gitTreeURLPrefix) ?
+                                            "${gitTreeURLPrefix}/${githash}/${dep.getFile()}" : ""
+                                    input(name: dep.getFile() ?: dep.getLname(), compileType: dep.getCategory(), url: dUrl)
+                                    seen.add(dep.getLname())
                                 }
-                                Set<String> seen = []
-                                depSets.each { ds ->
-                                    ds.getAllDependencies().each { dep ->
-                                        if (dep.isResolved() && !seen.contains(dep.getLname()) && dep.getFile() != rec.getFile()) {
-                                            def dUrl = (dep.getFile() && (dep.getCategory() == "COPY" || dep.getCategory() == "SQL INCLUDE") && githash && gitTreeURLPrefix) ?
-                                                    "${gitTreeURLPrefix}/${githash}/${dep.getFile()}" : ""
-                                            input(name: dep.getFile() ?: dep.getLname(), compileType: dep.getCategory(), url: dUrl)
-                                            seen.add(dep.getLname())
-                                        }
-                                    }
-                                }
                             }
-                        }
-                    }
-                } else if (!ZFile.exists("//'$containerName(${artifact.file})'")) {
-                    println "*! $containerName(${artifact.file}) does not exist - skipped"
-                }
-            }
-        } else if (rec.getType() == "USS_RECORD") {
-            List<List<String>> outputs = []
-            rec.getAttribute("outputs").split(';').each { entry ->
-                outputs << entry.replaceAll('[\\[\\]]', '').split(',').toList()
-            }
-            outputs.each { output ->
-                String rootDir = output[0].trim(); String file = output[1].trim(); String deployType = output[2].trim()
-                if (artifact.file == file && Files.exists(Paths.get("${rootDir}/${file}"))) {
-                    println "   Shiplist entry: ${rootDir}/${file} deployType=${deployType}"
-                    def githash = resolveGitHash(artifact.file, buildResultProperties, rec.getAttribute("file"))
-                    def (dir, relFile) = getDirectoryAndFile(file)
-                    container(name: dir, rootDir: rootDir, type: "directory") {
-                        resource(name: relFile, type: "file", deployType: deployType) {
-                            property(name: "buildcommand", value: rec.getAttribute("command"))
-                            property(name: "label",        value: rec.getAttribute("label"))
-                            if (githash) {
-                                property(name: "githash", value: githash)
-                                if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
-                            }
-                            def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getAttribute("file")}" : ""
-                            inputs(url: inputUrl) { input(name: rec.getAttribute("file"), compileType: "Main", url: inputUrl) }
-                        }
-                    }
-                } else if (!Files.exists(Paths.get("${rootDir}/${file}"))) {
-                    println "*! ${rootDir}/${file} does not exist - skipped"
-                }
-            }
-        } else if (rec.getType() == DefaultRecordFactory.TYPE_COPY_TO_UNIX) {
-            String targetPath = rec.getTargetPath(); String deployType = rec.getDeployType()
-            def targetFile = Paths.get(targetPath)
-            if (Files.exists(targetFile)) {
-                println "   Shiplist entry: ${targetPath} deployType=${deployType}"
-                def githash = resolveGitHash(artifact.file, buildResultProperties, rec.getSourcePath())
-                container(name: targetFile.getParent().toString(), rootDir: targetFile.getParent().toString(), type: "directory") {
-                    resource(name: targetFile.getFileName().toString(), type: "file", deployType: deployType) {
-                        if (githash) {
-                            property(name: "githash", value: githash)
-                            if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
-                        }
-                        def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getSourcePath()}" : ""
-                        inputs(url: inputUrl) { input(name: rec.getSourcePath(), compileType: "Main", url: inputUrl) }
-                    }
-                }
-            } else {
-                println "*! ${targetPath} does not exist - skipped"
-            }
-        } else if (rec.getType() == "DELETE_RECORD") {
-            rec.getAttributeAsList("deletedBuildOutputs").each { deletedOutput ->
-                String cleansed = ((String) deletedOutput).replace('"', '')
-                if (artifact.file == cleansed) {
-                    println "   Shiplist delete entry: ${cleansed}"
-                    def (ds, member) = getDatasetAndMember(cleansed)
-                    deleted {
-                        container(getContainerAttributes(ds, ucdV2PackageFormat, containerMappingJSON)) {
-                            resource(name: member, type: "PDSMember")
                         }
                     }
                 }
             }
         }
     }
+
+    // USS files of USS_RECORD
+    ussRecords.each { rec ->
+        String ussOutputs = rec.getAttribute("outputs")
+        if (!ussOutputs) {
+            println "*! USS_RECORD without attribute 'outputs' - skipped"
+            return
+        }
+        ussOutputs.split(';').each { entry ->
+            def parts = entry.replaceAll('[\\[\\]]', '').split(',')
+            String rootDir = parts[0].trim(); String file = parts[1].trim(); String deployType = parts[2].trim()
+
+            if (!Files.exists(Paths.get("${rootDir}/${file}"))) {
+                println "*! ${rootDir}/${file} does not exist - skipped"
+                return
+            }
+            if (!written.add("${rootDir}/${file}.${deployType}")) return
+
+            println "   Shiplist entry: ${rootDir}/${file} deployType=${deployType}"
+            entryCount++
+            def githash = resolveGitHash(file, buildResultProperties, rec.getAttribute("file"))
+            def (dir, relFile) = getDirectoryAndFile(file)
+            container(name: dir, rootDir: rootDir, type: "directory") {
+                resource(name: relFile, type: "file", deployType: deployType) {
+                    property(name: "buildcommand", value: rec.getAttribute("command"))
+                    property(name: "label",        value: rec.getAttribute("label"))
+                    if (githash) {
+                        property(name: "githash", value: githash)
+                        if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
+                    }
+                    def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getAttribute("file")}" : ""
+                    inputs(url: inputUrl) { input(name: rec.getAttribute("file"), compileType: "Main", url: inputUrl) }
+                }
+            }
+        }
+    }
+
+    // USS files of COPY_TO_UNIX
+    copyToUnixRecords.each { rec ->
+        String deployType = rec.getDeployType()
+        if (!deployType || deployType == 'ZUNIT-TESTCASE') return
+
+        String targetPath = rec.getTargetPath()
+        def targetFile = Paths.get(targetPath)
+        if (!Files.exists(targetFile)) {
+            println "*! ${targetPath} does not exist - skipped"
+            return
+        }
+        if (!written.add("${targetPath}.${deployType}")) return
+
+        println "   Shiplist entry: ${targetPath} deployType=${deployType}"
+        entryCount++
+        def githash = resolveGitHash(targetFile.getFileName().toString(), buildResultProperties, rec.getSourcePath())
+        container(name: targetFile.getParent().toString(), rootDir: targetFile.getParent().toString(), type: "directory") {
+            resource(name: targetFile.getFileName().toString(), type: "file", deployType: deployType) {
+                if (githash) {
+                    property(name: "githash", value: githash)
+                    if (gitCommitURLPrefix) property(name: "git-link-to-commit", value: "${gitCommitURLPrefix}/${githash}")
+                }
+                def inputUrl = (githash && gitTreeURLPrefix) ? "${gitTreeURLPrefix}/${githash}/${rec.getSourcePath()}" : ""
+                inputs(url: inputUrl) { input(name: rec.getSourcePath(), compileType: "Main", url: inputUrl) }
+            }
+        }
+    }
+
+    // Deleted PDS members
+    deleteRecords.each { rec ->
+        rec.getAttributeAsList("deletedBuildOutputs").each { deletedOutput ->
+            String cleansed = ((String) deletedOutput).replace('"', '')
+            if (!written.add("${cleansed}.DELETE")) return
+
+            println "   Shiplist delete entry: ${cleansed}"
+            entryCount++
+            def (dsName, memberName) = getDatasetAndMember(cleansed)
+            deleted {
+                container(getContainerAttributes(dsName, ucdV2PackageFormat, containerMappingJSON)) {
+                    resource(name: memberName, type: "PDSMember")
+                }
+            }
+        }
+    }
+}
+
+if (entryCount == 0) {
+    println "** CreateUCDComponentVersion: No deployable outputs found in build report. Skipping."
+    return 0
 }
 
 def shiplistFile = new File("${workDir}/shiplist.xml")
@@ -292,8 +261,8 @@ if (versionName)          { cmd << "-v";    cmd << "\"${versionName}\"" }
 
 println "** CreateUCDComponentVersion: buztool command: ${cmd.join(' ')}"
 
-if (preview) {
-    println "** CreateUCDComponentVersion: Preview mode - buztool.sh not invoked."
+if (!executeBuztool) {
+    println "** CreateUCDComponentVersion: EXECUTE_BUZTOOL=false - buztool.sh not invoked."
     return 0
 }
 
@@ -342,38 +311,4 @@ def resolveGitHash(String memberName, def buildResultProperties, String sourceFi
     if (buildResultProperties == null || sourceFile == null) return ""
     def prop = buildResultProperties.find { it.key.contains(":githash:") && sourceFile.contains(it.key.substring(9)) }
     return prop?.getValue() ?: ""
-}
-
-class DeployableArtifact {
-    private final String file;
-    private final String deployType;
-    
-    DeployableArtifact(String file, String deployType) {
-        this.file = file;
-        this.deployType = deployType;
-    }
-
-    @Override
-    public int hashCode() {
-        String concatenation = file + "." + deployType;
-        return concatenation.hashCode();
-    }
-
-    public boolean equals(DeployableArtifact other) {
-        return other.file.equals(file) & other.deployType.equals(deployType);
-    }
-
-    @Override
-    public boolean equals(Object other) {
-        if (other instanceof DeployableArtifact) {
-            return equals((DeployableArtifact) other)
-        } else {
-            return false;
-        }
-    }
-
-    @Override
-    public String toString() {
-        return file + "." + deployType;
-    }
 }
