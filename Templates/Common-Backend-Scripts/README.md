@@ -149,7 +149,7 @@ Artifact Name |  Description | Script details
 [ucdPackage.sh](ucdPackaging.sh) | Pipeline Shell Script to publish to UCD Code Station binary repository using the [CreateUCDComponentVersion zBuilder task](../../zBuilder/extensions/CreateUCDComponentVersion) | [script details](#ucdpackagingsh)
 [wazideploy-generate.sh](wazideploy-generate.sh) | Pipeline Shell Script to generate a Deployment Plan to be used with Wazi Deploy | [script details](#wazideploy-generatesh)
 [wazideploy-deploy.sh](wazideploy-deploy.sh) | Pipeline Shell Script to trigger a deployment of a package based on Deployment Plan with Wazi Deploy | [script details](#wazideploy-deploysh)
-[wazideploy-evidence.sh](wazideploy-evidence.sh) | Optional Pipeline Shell Script to query the Wazi Deploy Evidence YAML file and create a custom deployment report. Not required for the default HTML report, which `wazideploy-deploy.sh` produces (Wazi Deploy 3.0.8+) | [script details](#wazideploy-evidencesh)
+[wazideploy-evidence.sh](wazideploy-evidence.sh) | (Optional) Pipeline Shell Script to query the Wazi Deploy Evidence YAML file and create a custom deployment report. Not needed for the default HTML report, which `wazideploy-deploy.sh` produces automatically with Wazi Deploy 3.0.8 or later. Use it for HTML reports with earlier versions of Wazi Deploy to generate the default or a custom HTML report. | [script details](#wazideploy-evidencesh)
 [ucdDeploy.sh](ucdDeploy.sh) | Pipeline Shell Script to trigger a UCD Deployment via its REST interface using the [DeployUCDComponentVersion groovy script](https://github.com/IBM/dbb/tree/main/Pipeline/DeployUCDComponentVersion) | [script details](#ucddeploysh)
 [generateCleanupCommands.sh](generateCleanupCommands.sh) | Pipeline Shell Script to generate necessary DBB Metadatastore cleanup tasks including the deletion of the build datasets. | [script details](#generatecleanupcommandssh)
 [deleteWorkspace.sh](deleteWorkspace.sh) | Pipeline Shell Script to delete the working directory on Unix System Services. | [script details](#deleteworkspacesh)
@@ -739,7 +739,7 @@ wazideploy-deploy.sh: [INFO] Wazi Deploy HTML report: /u/ado/workspace/MortgageA
 This script invokes the Wazi Deploy Evidence command to generate a Deployment report from the Wazi Deploy Evidence YAML file created by the Wazi Deploy Deploy command.
 
 > [!NOTE]
-> This script is **optional**. Since Wazi Deploy 3.0.8, the Wazi Deploy Deploy command automatically saves an HTML report next to the evidence file (see [wazideploy-deploy.sh](#wazideploy-deploysh)), and the pipeline templates publish that report. Use `wazideploy-evidence.sh` only if you need a report that is based on a custom query template or renderer (`wdQueryTemplate` and `wdReportRenderer` in `pipelineBackend.config`).
+> This script is **optional**. Since Wazi Deploy 3.0.8, the Wazi Deploy Deploy command automatically saves an HTML report next to the evidence file (see [wazideploy-deploy.sh](#wazideploy-deploysh)), and the pipeline templates publish that report. Use `wazideploy-evidence.sh` only if you need a report that is based on a custom query template or renderer (`wdQueryTemplate` and `wdReportRenderer` in `pipelineBackend.config`) or if you are on an older version of Wazi Deploy.
 
 #### Invocation
 
