@@ -167,7 +167,7 @@ lifecycles:
         condition: ${STATUS} == 2 || ${STATUS} == 0 # Skip task on build error or PREVIEW
         variables:
           - name: repositoryTarget
-            value: "release/${RELEASE_IDENTIFIER}/${APPLICATION}-rel-${RELEASE_IDENTIFIER}-${BUILD_IDENTIFIER}.tar"
+            value: "release/${RELEASE_IDENTIFIER}/${APPLICATION}-${RELEASE_IDENTIFIER}-${BUILD_IDENTIFIER}.tar"
       - Publish
       - Finish
       
