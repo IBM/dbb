@@ -29,7 +29,8 @@
 # 2023/10/19 MDLB 1.00 Initial Release
 # 2023/11/29 DB   1.10 Fixes to relative workspace directory
 # 2025/06/25 DB   1.20 Accept extraVars + pass default variables to WD
-# 2026/08/04 DB   1.30 Store copy of evidence file for IDZ on VS Code MCP tooling 
+# 2026/08/04 DB   1.30 Store copy of evidence file for IDZ on VS Code MCP tooling
+# 2026/11/30 DB   1.40 Report location of the built-in HTML report (Wazi Deploy 3.0.8+)
 #===================================================================================
 Help() {
     echo $PGM" - Deploy a package with Wazi Deploy                                  "
@@ -95,6 +96,9 @@ Help() {
     echo "                                           Default=                       "
     echo "                                            See wdEvidenceFileName        "
     echo "                                            in pipelineBackend.config     "
+    echo "                                           Wazi Deploy 3.0.8+ saves an    "
+    echo "                                           HTML report next to the        "
+    echo "                                           evidence file (.html extension)"
     echo "                                                                          "
     echo "       -d                                - Debug tracing flag             "
     echo " "
@@ -115,7 +119,7 @@ pipelineConfiguration="${SCRIPT_HOME}/pipelineBackend.config"
 #export BASH_XTRACEFD=1  # Write set -x trace to file descriptor
 
 PGM=$(basename "$0")
-PGMVERS="1.30"
+PGMVERS="1.40"
 USER=$(whoami)
 SYS=$(uname -Ia)
 
@@ -492,6 +496,13 @@ if [ $rc -eq 0 ]; then
     if [ -f ${EvidenceFile} ] && [ ! -z ${wdSharedEvidencesLocation} ]; then
         echo $PGM": Copy ${EvidenceFile} to ${wdSharedEvidencesLocation}"
         cp ${EvidenceFile} ${wdSharedEvidencesLocation}
+    fi
+
+    # Wazi Deploy 3.0.8+ saves an HTML report next to the evidence file
+    # (same name, .html extension)
+    ReportFile="${EvidenceFile%.*}.html"
+    if [ -f "${ReportFile}" ]; then
+        echo $PGM": [INFO] Wazi Deploy HTML report: ${ReportFile}"
     fi
 
     if [ $rc -ne 0 ]; then
