@@ -21,7 +21,9 @@
 #
 # NOTE(S):
 #
-#   None
+#   Optional script. Since Wazi Deploy 3.0.8, wazideploy-deploy generates an HTML
+#   report next to the evidence file (same name, .html extension), so this script
+#   is only needed for custom queries and report renderers.
 #
 # Maintenance Log
 # Date       Who  Vers Description
@@ -30,12 +32,16 @@
 # 2023/11/29 DB   1.10 Fixes to relative workspace directory
 # 2025/07/24 DB   1.20 Use default query and report renderer
 # 2025/08/14 DB   1.21 Fixes - query and report renderer
+# 2026/11/30 DB   1.22 Documented as optional (built-in report of Wazi Deploy 3.0.8+)
 #===================================================================================
 Help() {
     echo $PGM" - Generate deployment reports with Wazi Deploy                       "
     echo "                                                                          "
     echo "Description: The purpose of this script is to use wazideploy-evidence to  "
     echo " generate Deployment report from Wazi Deploy the Evidence YAML file       "
+    echo "                                                                          "
+    echo "Note: Optional. Wazi Deploy 3.0.8+ already generates an HTML report next  "
+    echo " to the evidence file. Use this script for custom queries and renderers.  "
     echo "                                                                          "
     echo "Syntax:                                                                   "
     echo "                                                                          "
@@ -104,7 +110,7 @@ pipelineConfiguration="${SCRIPT_HOME}/pipelineBackend.config"
 #export BASH_XTRACEFD=1  # Write set -x trace to file descriptor
 
 PGM=$(basename "$0")
-PGMVERS="1.10"
+PGMVERS="1.22"
 USER=$(whoami)
 SYS=$(uname -Ia)
 

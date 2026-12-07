@@ -15,13 +15,11 @@ The pipeline implements the following stages
   * to run the Wazi Deploy and generate deployment plan [generate command](../Common-Backend-Scripts/README.md#47---wazideploy-generatesh)
   * to download a package from artifact repository.
   * to deploy the package with the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#48---wazideploy-deploysh) (Python-based)
-  * to run the Wazi Deploy [evidence command](../Common-Backend-Scripts/README.md#49---wazideploy-evidencesh) to generate deployment report and updating the evidence.
-  * to publish deployment log files to the Gitlab Artifacts.
+  * to download the HTML deployment report (`evidence.html`) that the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#wazideploy-deploysh) generates next to the evidence file (Wazi Deploy 3.0.8 or later), together with the evidence file, and to publish them as Gitlab Artifacts.
   * to store the Wazi Deploy evidence files at a shared location to support later reporting scenarios.
 * `Deploy Acceptance` and `Deploy Production` stages to deploy to controlled test environments via the [release pipeline](https://ibm.github.io/z-devops-acceleration-program/docs/branching-model-supporting-pipeline#the-release-pipeline-with-build-packaging-and-deploy-stages) that includes:
   * to deploy the package with the Wazi Deploy to targeted environment [deploy command](../Common-Backend-Scripts/README.md#48---wazideploy-deploysh) (Python-based)
-  * to run the Wazi Deploy [evidence command](../Common-Backend-Scripts/README.md#49---wazideploy-evidencesh) to generate deployment report and updating the evidence.
-  * to publish deployment log files to the Gitlab Artifacts.
+  * to download the HTML deployment report (`evidence.html`) that the Wazi Deploy [deploy command](../Common-Backend-Scripts/README.md#wazideploy-deploysh) generates next to the evidence file (Wazi Deploy 3.0.8 or later), together with the evidence file, and to publish them as Gitlab Artifacts.
   * to store the Wazi Deploy evidence files at a shared location to support later reporting scenarios.
   * to create a release tag, update the [baselineRef.yaml](../Common-Backend-Scripts/samples/baselineRef.yaml) file with the new release reference and push it back to the branch, and, when running on `main`, create the next release maintenance branch as described in the [scaling up guideline](https://ibm.github.io/z-devops-acceleration-program/docs/git-branching-model-for-mainframe-dev/#scaling-up).
 * `Cleanup` stage: 
