@@ -165,6 +165,10 @@ When deploying with Wazi Deploy, and generating the Wazi Deploy Application Mani
 * `--versionName` (recommended)
 * `--application` (recommended)
 
+By default, the Wazi Deploy Application Manifest file does not document the DependencySet of each artifact, to keep the file small.
+To include the `dependency_set` property for each artifact, set `generateWaziDeployMemberDependencySetRecord=true` in the [packageBuildOutputs.properties](packageBuildOutputs.properties) file. This option is not available as a command line option.
+The sample manifest in the console log below contains `dependency_set` entries, which are only generated when this option is enabled.
+
 ```
 + groovyz /u/anjali/dbb/Pipeline/PackageBuildOutputs/PackageBuildOutputs.groovy \
       --workDir /var/jenkins/workspace/retirementCalculator-anjali-packaging/BUILD-49/build.20250502.092807.160  \
@@ -513,7 +517,8 @@ Parameter | Description
 `deployTypesFilter` | to limit the scope of DBB deployTypes that are added to the package
 `includeLogs` | List of file extensions matching files from the workDir, that should be addded to the package, such as build logs
 `addExtension` | Boolean flag to append the DBB deployType as the file extension to provide information about the deployment
-`generateWaziDeployAppManifest` |  Boolean flag to indicate if the Wazi Deploy Application Manifest file should be created
+`generateWaziDeployAppManifest` |  Boolean flag to indicate if the Wazi Deploy Application Manifest file should be created
+`generateWaziDeployMemberDependencySetRecord` |  Boolean flag to indicate if the DependencySet of each artifact (the `dependency_set` property) should be documented in the Wazi Deploy Application Manifest file. Only evaluated when `generateWaziDeployAppManifest` is enabled. Enabling it increases the size of the manifest file. Default: `false`. This setting is only available through the properties file.
 `generateSBOM` |  Boolean flag to indicate if a CycloneDX SBOM file should be created
 `publish` |  Boolean flag to indicate if the created TAR file should be uploaded to an Artifact Repository
 `fileEncoding` | File encoding for files generated as part of the process 
