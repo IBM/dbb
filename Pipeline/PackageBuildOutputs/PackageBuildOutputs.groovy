@@ -873,7 +873,11 @@ def copyArtifactsToUSS(Map<DeployableArtifact, Map> buildOutputsMap, String tarS
 
 					// Append record to Wazi Deploy Application Manifest
 					if (wdManifestGeneratorUtilities && props.generateWaziDeployAppManifest && props.generateWaziDeployAppManifest.toBoolean()) {
-						wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, dependencySetRecord, propertiesRecord)
+						if (props.generateWaziDeployMemberDependencySetRecord && props.generateWaziDeployMemberDependencySetRecord.toBoolean()) {
+							wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, dependencySetRecord, propertiesRecord)
+						} else {
+							wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, null, propertiesRecord)
+						}
 					}
 				} catch (IOException exception) {
 					println "!* [ERROR] Copy failed: an error occurred when copying '${originalFile.toPath()}' to '${file.toPath()}'"
@@ -910,7 +914,11 @@ def copyArtifactsToUSS(Map<DeployableArtifact, Map> buildOutputsMap, String tarS
 
 					// Append record to Wazi Deploy Application Manifest
 					if (wdManifestGeneratorUtilities && props.generateWaziDeployAppManifest && props.generateWaziDeployAppManifest.toBoolean()) {
-						wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, dependencySetRecord, propertiesRecord)
+						if (props.generateWaziDeployMemberDependencySetRecord && props.generateWaziDeployMemberDependencySetRecord.toBoolean()) {
+							wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, dependencySetRecord, propertiesRecord)
+						} else {
+							wdManifestGeneratorUtilities.appendArtifactToManifest(deployableArtifact, "$relativeFilePath/$fileName", record, null, propertiesRecord)
+						}
 					}
 				} else {
 					println "*! [ERROR] Copy failed: The file '$container(${deployableArtifact.file})' doesn't exist."
