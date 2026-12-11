@@ -1,78 +1,69 @@
 # Test driver
-Test driver is a shell script to run the available [backend scripts](../README.md#4---script-inventory) remotely on a x86 system to show how each backend script is run using either Zowe or SSH command.
+Test driver is a shell script that builds the sample [MortgageApplication](../../../zBuilder/MortgageApplication) with [zBuilder.sh](../zBuilder.sh) and the [zBuilder sample configuration](../../../zBuilder/build), and generates a Wazi Deploy deployment plan with [wazideploy-generate.sh](../wazideploy-generate.sh). It does not clone the application from another repository, and it does not upload to or download from an artifact repository.
 
 ## Pre-requisite
-* Installed and configured IBM Dependency Based Build 2.0, [zAppBuild](https://github.com/IBM/dbb-zappbuild) and the [pipeline scripts](https://github.com/IBM/dbb/tree/main/Pipeline) from the IBM DBB Community. Configured a properties file with overrides to leverage the file metadatastore (see [zAppBuildPropFiles in pipelineBackend.config](../pipelineBackend.config))
-* Installed the pipeline backend scripts as [described here](../README.md#installation).
-* (Optional) Setup JFrog Artifactory Setup for the Mortgage Application. See [packageBuildOutputs.config](../packageBuildOutputs.config)
-* (Optional) Setup UCD environment for MortgageApplication and provide the artifactRepoConfig within the test driver containing the UCD definitions.
-
-## Sample repository
-The **MortgageApplication** sample application was configured with several branches to test the scripts to support the outlined development workflows **The Git-based process you need for Mainframe development**.
-
-The application is available at - https://github.com/dennis-behm/MortgageApplication, which is referenced in the test script. Please review the [branch setup](https://github.com/dennis-behm/MortgageApplication/branches), the [tag](https://github.com/dennis-behm/MortgageApplication/tags) which is leveraged ins the [baseline reference file](https://github.com/dennis-behm/MortgageApplication/blob/main/application-conf/baselineReference.config) being part of the application-conf directory.
+* Installed and configured IBM Dependency Based Build 3.0 or later. `DBB_HOME` must be set.
+* A clone of this repository on z/OS UNIX System Services.
+* The pipeline backend scripts configuration in [pipelineBackend.config](../pipelineBackend.config) matching your environment (for instance `HLQPrefix` and the DBB metadata store), and the datasets and metadata store settings in [zBuilder/build](../../../zBuilder/build) matching your system.
+* Wazi Deploy installed, and `wdDeploymentMethod` in [pipelineBackend.config](../pipelineBackend.config) pointing to an existing deployment method file (required by `testMortgageApplication-Main-Pkg-Build-1`).
 
 ## Instruction to run
-1. Locate testGenericWrapper.sh on your local machine.
-1. Review and update the test configuration section in the script, and update it accordingly to your needs.
-   * `dbbBuildRootDir` - absolute directory path used to run the tasks (clone, build, package, deploy)
-   * `sshConnection` and `sshEnvironmentProfile` when invoking the scripts via SSH
-   * **Execution Flags** - configure which pipeline steps should be executed in test process and which ones should be skipped (for instance skip any IBM UrbanCode Deploy actions when you don't use UrbanCode Deploy)
-1. Review [Test process overview](#test-process-overview)
+The test driver runs directly on z/OS UNIX System Services, from a clone of this repository.
+
+1. Locate testGenericWrapper.sh in your clone on z/OS UNIX System Services.
+1. Make sure `DBB_HOME` is set in your session.
+1. Set `PIPELINE_WORKSPACE` to an existing directory on z/OS UNIX System Services. It is used as build root directory.
+1. Optionally, set `verbose` in the test configuration section of the script to `-v` to enable verbose logging of zBuilder.sh
 1. Invoke the script as example below
 
-Sample Invocation for Zowe CLI
+Based on its own location within the clone, the script temporarily sets the following environment variables for the duration of the test run. Your profile is not modified.
+
+Variable | Value
+---------- | ----------------------------------------------------------------------------------------
+`PIPELINE_SCRIPTS` | `<clone>/Templates/Common-Backend-Scripts`, also added to `PATH`
+`DBB_BUILD` | `<clone>/zBuilder/build`
+
+Sample Invocation
 
 ```
-testGenericWrapper.sh zowe
+export PIPELINE_WORKSPACE=/u/ibmuser/workspace_cbs
+bash Templates/Common-Backend-Scripts/test/testGenericWrapper.sh
 ```
 
-Sample Invocation for ssh
-
-```
-testGenericWrapper.sh ssh
-```
-
-The sample outputs for review are located at [logs/testGenericWrapper-zowe.log](logs/testGenericWrapper-zowe.log) and [logs/testGenericWrapper-uss.log](logs/testGenericWrapper-uss.log)
-
-Test test driver outputs a test summary at the end of the execution:
+The test driver outputs a test summary at the end of the execution:
 
 ```
 Test Summary
 ============
  testMortgageApplication-Main-Bld-Build-0 	 passed , rc=0
- testMortgageApplication-Main-Bld-Build-1 	 passed , rc=0
- testMortgageApplication-Main-Rel-Build-2 	 passed , rc=0
- testMortgageApplication-Main-Prev-Build-3 	 passed , rc=0
- testMortgageApplication-Feature-Setmainbuildbranch-Build-1 	 passed , rc=0
- testMortgageApplication-Release-Rel100-Build-1 	 passed , rc=0
- testMortgageApplication-Hotfix-Release-Rel100-Build-1 	 passed , rc=0
- testMortgageApplication-Epic-implementAI-Build-1 	 passed , rc=0
- testMortgageApplication-Epic-Feature-implementAI-Build-1 	 passed , rc=0
+ testMortgageApplication-Main-Pkg-Build-1 	 passed , rc=0
+ testMortgageApplication-Main-Ucd-Build-2 	 passed , rc=0
 ```
+
+The scenarios run in sequence. The run stops after the first failed scenario.
 
 ## Test process overview
 
 The test script is running through the below stages:
-1. Deletion the build workspace directory
-2. Resets of the DBB collections and build results within the DBB file metadatastore
-3. Invocation of the below test scenarios
+1. Validation that `PIPELINE_WORKSPACE` is set and that the directory exists
+1. Staging of the zBuilder extension [CreateIDDComponentVersion](../../../zBuilder/extensions/CreateIDDComponentVersion) into `$DBB_BUILD` (`CreateIDDComponentVersion.yaml` and `groovy/CreateIDDComponentVersion.groovy`), because [dbb-build.yaml](../../../zBuilder/build/dbb-build.yaml) includes it. The staged files are ignored by git.
+1. For each test scenario:
+   1. Creation of a unique workspace per test scenario, based on a counter and a timestamp, e.g. `$PIPELINE_WORKSPACE/MortApp/main/build-1-20261201-134015`
+   1. Linking `<clone>/zBuilder/MortgageApplication` into the workspace, because zBuilder.sh expects the application below the workspace
+   1. Invocation of `zBuilder.sh -w <workspace> -a MortgageApplication -b main -p build -t <lifecycle>`
+   1. Only `testMortgageApplication-Main-Pkg-Build-1`: Lookup of the local package tar in `<workspace>/logs/packages/deployment`, and invocation of `wazideploy-generate.sh -w <workspace> -a MortgageApplication -i <local package tar> -o applicationArchive.tar`
 
 ### Test scenarios
 
 Test | Description
 ---------- | ----------------------------------------------------------------------------------------
-testMortgageApplication-Main-Bld-Build-0 | Full Build
-testMortgageApplication-Main-Bld-Build-1 | Build pipeline: Impact build with baseline, packaging
-testMortgageApplication-Main-Rel-Build-2 | Release pipeline: Impact build with baseline, packaging, deployment
-testMortgageApplication-Main-Prev-Build-3 | Preview Build
-testMortgageApplication-Feature-Setmainbuildbranch-Build-1 | Feature branch pipeline, packaging
-testMortgageApplication-Release-Rel100-Build-1  | Build pipeline: Impact build with baseline, packaging
-testMortgageApplication-Hotfix-Release-Rel100-Build-1 | Feature branch pipeline (overriding mainBuildBranch), packaging (preliminary package)
-testMortgageApplication-Epic-implementAI-Build-1 | Build pipeline: Impact build with baseline, packaging
-testMortgageApplication-Epic-Feature-implementAI-Build-1 | Feature branch pipeline (overriding mainBuildBranch), packaging (preliminary package)
+testMortgageApplication-Main-Bld-Build-0 | Full build using the zBuilder lifecycle `full`
+testMortgageApplication-Main-Pkg-Build-1 | Full build using the zBuilder lifecycle `package` (creates the package tar locally, no `PackageInit` and no `Publish`), followed by `wazideploy-generate.sh` using the local tar file as package input. The build identifier (`-i`) is set to the counter and timestamp of the workspace.
+testMortgageApplication-Main-Ucd-Build-2 | Full build using the zBuilder lifecycle `ucd`, which is the lifecycle `package` followed by the `CreateIDDComponentVersion` task of the zBuilder extension. The test checks that the local package tar and the IDD `shiplist.xml` were created by the run. The task runs with `EXECUTE_BUZTOOL=false`, which is set for the task in [zBuilder/MortgageApplication/dbb-app.yaml](../../../zBuilder/MortgageApplication/dbb-app.yaml), so `buztool.sh` is not invoked and no IDD server is required.
 
 ## Assumptions / Limitations
-* The scripts use Mortgage application as sample application.
-* `testMortgageApplication-Main-Bld-Build-0` is performing a full build for initializing the DBB dependency data
-* Due to the architecture of the MortgageApplication (generated Copybooks, sub-modules that are linked), re-configure `cobol_compileSyslibConcatenation` and `cobol_linkEditSyslibConcatenation` in [COBOL.properties](https://github.com/dennis-behm/MortgageApplication/blob/feature/setmainbuildbranch/application-conf/Cobol.properties) in the different configurations or make use of the output of the full build.
+* The lifecycle `package` is defined in [dbb-build.yaml](../../../zBuilder/build/dbb-build.yaml). It runs the `Package` task without the `Publish` task. Copy it to your `$DBB_BUILD` if it is not the clone's `zBuilder/build`.
+* `wazideploy-generate.sh` is called without `-P` and `-I`, so that it does not compute the package url in the artifact repository. The `-o` option points to `<workspace>/deployPkgDir/applicationArchive.tar`, which is the convention shared with `wazideploy-deploy.sh`.
+* The package tar is created by the zBuilder `Package` task in `logs/packages/deployment/<application>-<branch>-<buildIdentifier>-deploy.tar` and copied recursively by `zBuilder.sh` to `<workspace>/logs/packages/deployment`. `findPackageTar` selects it by the build identifier of the run, because the `logs` folder of the application in the clone keeps the packages of previous runs.
+* The zBuilder logs are written to the `logs` folder of the application in the clone (ignored by git) and are copied by zBuilder.sh to `<workspace>/logs`.
+* Workspaces are not removed, neither before nor at the end of the run, so that the build outputs and logs can be reviewed. Remove old workspaces manually.

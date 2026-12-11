@@ -12,7 +12,7 @@ zBuilder relies on two levels of configuration:
 1. **System / Build Framework Configuration (`$DBB_BUILD`)**: The shared language definitions, compiler/linker options, system library dataset mappings, and lifecycle definitions (contained in this directory).
 2. **Application Configuration (`dbb-app.yaml`)**: Application-specific overrides, source associations, and dataset naming rules located within the application repository.
 
-The configuration in this directory defines standard lifecycles (`file`, `full`, `impact`, `merge`, `user`, `metadata`, `release`), language tasks for mainframe technologies (COBOL, PL/I, HLASM, BMS, C/C++, REXX, LinkEdit, Transfer), and artifact packaging/publishing steps.
+The configuration in this directory defines standard lifecycles (`file`, `full`, `package`, `impact`, `merge`, `user`, `metadata`, `release`), language tasks for mainframe technologies (COBOL, PL/I, HLASM, BMS, C/C++, REXX, LinkEdit, Transfer), and artifact packaging/publishing steps.
 
 ---
 
@@ -36,6 +36,13 @@ To install this reference build framework on z/OS UNIX System Services (USS):
    ```sh
    mkdir -p $DBB_BUILD/groovy
    cp zBuilder/build/groovy/gitUtilsTask.groovy $DBB_BUILD/groovy/
+   ```
+
+4. **Install the CreateIDDComponentVersion extension**:
+   `dbb-build.yaml` includes `CreateIDDComponentVersion.yaml`, so the extension from `zBuilder/extensions/CreateIDDComponentVersion` must be available in `$DBB_BUILD`:
+   ```sh
+   cp zBuilder/extensions/CreateIDDComponentVersion/CreateIDDComponentVersion.yaml $DBB_BUILD/
+   cp zBuilder/extensions/CreateIDDComponentVersion/groovy/CreateIDDComponentVersion.groovy $DBB_BUILD/groovy/
    ```
 
 ---
@@ -66,6 +73,8 @@ The following lifecycles are defined in `dbb-build.yaml`:
 
 - **`file`**: Builds a single specified program file from the command line.
 - **`full`**: Performs a full build of all programs in the application workspace.
+- **`package`**: Performs a full build and creates the package tar locally, without downloading or publishing to the artifact repository (used by `Templates/Common-Backend-Scripts/test/testGenericWrapper.sh`).
+- **`ucd`**: Same as `package`, followed by the `CreateIDDComponentVersion` task of [zBuilder/extensions/CreateIDDComponentVersion](../extensions/CreateIDDComponentVersion), which generates the IBM DevOps Deploy (IDD) shiplist and creates the component version. Requires `CreateIDDComponentVersion.yaml` in `$DBB_BUILD` and `CreateIDDComponentVersion.groovy` in `$DBB_BUILD/groovy`. The boolean variable `EXECUTE_BUZTOOL` (default `true`) controls the call of `buztool.sh`. Set it to `false` to only generate the shiplist, for instance in the application `dbb-app.yaml`.
 - **`impact`**: Calculates changed/impacted files since a baseline reference, builds them, and packages/publishes outputs.
 - **`merge`**: Builds changed programs on a topic branch intended to be merged back into the target branch.
 - **`user`**: Developer user build for a single program from an IDE, supporting error feedback, debug side files, and unit testing.

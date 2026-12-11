@@ -3,20 +3,51 @@
 #===================================================================================
 # NAME: testGenericWrapper.sh
 #
-# DESCRIPTION: This script is running zowe cli to run a suite of tests for the wrapper scripts.
+# DESCRIPTION: This script builds the MortgageApplication sample, which is part of
+#              this repository (zBuilder/MortgageApplication), with zBuilder.sh and
+#              the zBuilder sample configuration (zBuilder/build).
+#              It runs directly on z/OS UNIX System Services, from a clone of this
+#              repository. No Zowe CLI or ssh session is used.
+#              The application is not cloned from a different repository, and no
+#              package is uploaded to or downloaded from an artifact repository.
 #
-# OPTIONS:
-#  commandInterface
+#              Test scenarios:
+#              - testMortgageApplication-Main-Bld-Build-0
+#                  full build
+#              - testMortgageApplication-Main-Pkg-Build-1
+#                  full build creating a local package tar (zBuilder lifecycle
+#                  'package'), followed by wazideploy-generate.sh using the local tar
+#                  file as package input
+#              - testMortgageApplication-Main-Ucd-Build-2
+#                  full build creating a local package tar and the IBM DevOps Deploy (IDD)
+#                  shiplist with the zBuilder extension CreateIDDComponentVersion
+#                  (zBuilder lifecycle 'ucd')
 #
-#  'testGenericWrapper.sh zowe' submits the commands via  the configured Zowe cli profile
-#  'testGenericWrapper.sh ssh ' submits the commands via opens a remote ssh session for each invocation
+# SYNTAX: export PIPELINE_WORKSPACE=<existing directory>
+#         bash testGenericWrapper.sh
+#         Do not source the script (. testGenericWrapper.sh), because the location
+#         of the clone is derived from $0.
+#
+# RETURN CODES:
+#   0 - Build passed
+#   4 - Warning, for instance no files were built
+#   8+ - Build or setup failed
 #
 # NOTE(S):
-# - Review the test script configuration section to specify:
-#   . dbbBuildRootDir to specify the UNIX System Services directory as the workspace
+# - The location of this script within the clone is used to temporarily set
+#   (for the duration of this script only) the environment variables:
+#   . PIPELINE_SCRIPTS   - <clone>/Templates/Common-Backend-Scripts, added to PATH
+#   . DBB_BUILD          - <clone>/zBuilder/build
+#   The environment variables DBB_HOME and PIPELINE_WORKSPACE must be set already,
+#   and the dbb command must be available in the PATH.
+#   . PIPELINE_WORKSPACE - existing UNIX System Services directory used as build root
+#                          directory, which is buildRootDir in pipelineBackend.config
 #
-# - Recommeded to use the DBB File Metadatastore in .dbb
-#
+# - The application directory <clone>/zBuilder/MortgageApplication is linked into the
+#   build workspace $PIPELINE_WORKSPACE/<uniqueWorkspaceId>/MortgageApplication, because
+#   zBuilder.sh expects the application below the workspace. zBuilder writes its logs
+#   to the logs folder of the application (ignored by git), and zBuilder.sh copies
+#   them to <workspace>/logs.
 #
 # CONFIGURATION:
 # - See user
@@ -28,48 +59,39 @@
 # 2023/07/27 DN  1.0.0 Initial release of the test script
 # 2026/11/23 DB  1.1.0 Switch build step to zBuilder.sh with -l and remove standalone
 #                      prepareLogs.sh invocation
+# 2026/12/01 DB  1.2.0 Update testMortgageApplication-Main-Bld-Build-0 for zBuilder.sh:
+#                      the build type override is now a zBuilder lifecycle (-t full)
+#                      instead of the zAppBuild option --fullBuild.
+#                      Other test scenarios still need to be migrated, because
+#                      packageBuildOutputs.sh is embedded in zBuilder.sh.
+# 2026/12/01 DB  1.3.0 Run natively on z/OS UNIX System Services: remove Zowe and ssh
+#                      invocation, and derive PIPELINE_SCRIPTS, PATH and DBB_BUILD
+#                      from the location of this script.
+# 2026/12/01 DB  2.0.0 Only build zBuilder/MortgageApplication of this repository
+#                      with the zBuilder sample in zBuilder/build. Remove cloning of
+#                      the MortgageApplication, packaging, deployment, prepare logs
+#                      and workspace cleanup steps. The build root directory is taken
+#                      from the environment variable PIPELINE_WORKSPACE, which must
+#                      point to an existing directory.
+# 2026/12/01 DB  2.1.0 Each test scenario computes its own unique workspace id from a
+#                      counter and a timestamp (setUniqueWorkspaceId), instead of a
+#                      static id. Existing workspaces are no longer removed.
+# 2026/12/01 DB  2.2.0 Add testMortgageApplication-Main-Pkg-Build-1, which runs
+#                      zBuilder.sh (lifecycle 'package') and wazideploy-generate.sh
+#                      with the local package tar, without the artifact repository.
+# 2026/12/01 DB  2.2.1 Locate the package tar in <workspace>/logs/packages/deployment
+#                      by build identifier.
+# 2026/12/02 DB  2.3.0 Add testMortgageApplication-Main-Ucd-Build-2, which runs the
+#                      zBuilder lifecycle 'ucd' (Package and the zBuilder extension
+#                      CreateIDDComponentVersion) and verifies the generated shiplist.xml.
+#                      The extension files are staged into DBB_BUILD.
 #====================================================================================
 
 #====================================================================================
 ## script configuration
 #====================================================================================
-# build workspace directory for test
-# e.g. dbbBuildRootDir="/u/ibmuser/backendWorkspace"
-dbbBuildRootDir=""
-
-# ssh connection
-# e.g. sshConnection="ibmuser@dev-lpar"
-sshConnection=""
-
-# ssh environment profile to execute for non-conversational ssh sessions
-# e.g. sshEnvironmentProfile="/u/ibmuser/.profile"
-sshEnvironmentProfile=""
-
-
-# MortageApplication Artifact repository properties for UCD
-# e.g. artifactRepoConfig="/var/jenkins/zappbuild_config/MortgageAppArtifactRepository.properties"
-artifactRepoConfig=""
-
-#====================================================================================
-# Test repository
-#====================================================================================
-repo="https://github.com/dennis-behm/MortgageApplication.git" # the test repo
-application="MortgageApplication"
-
-#====================================================================================
-# flags which pipeline steps should be executed in test process
-# e.g. for instance if you don't want to run a test for UCD
-# please pay to attention to dependencies between steps -
-# e.g. you cannot request a deployment without packaging
-#====================================================================================
-
-executeClone="true"               # required
-executeBuild="true"               # required
-executePackageBuildOutputs="true" # optional
-executePublishLogs="true"         # optional
-executeUcdPackaging="true"        # optional
-executeUcdDeploy="true"           # optional
-executeDeleteWorkspace="true"     # optional, depending on test scenario
+# Verbose logging of zBuilder.sh, set to "-v" to enable
+verbose=""
 
 #====================================================================================
 ## script configuration - end
@@ -77,257 +99,238 @@ executeDeleteWorkspace="true"     # optional, depending on test scenario
 
 # local variables
 PGM=$(basename "$0")
-uniqueWorkspaceId="" # calculated
-pipelineType=""      # pipeline type - either build or release
-branch=""            # branch
-verbose=""           # Verbose logging flag
-buildTypeOverride="" # Override of zAppBuild build type
-ucdVersionName=""    # UCD component version name
-timestamp=""         # timestamp for ucd version name or package build outputs
-testSummary=""       # String to collect the overall test summary
-rc=0                 # Internal RC
+application="MortgageApplication"
+branch=""              # set by the test scenario, used to compute the HLQ
+pipelineType=""        # set by the test scenario - either build or release
+buildTypeOverride=""   # set by the test scenario - zBuilder lifecycle (see dbb-build.yaml)
+uniqueWorkspaceId=""   # set by the test scenario - workspace below PIPELINE_WORKSPACE
+buildIdentifier=""     # set by the test scenario - optional build identifier (zBuilder.sh -i)
+packageTar=""          # set by findPackageTar - local package tar created by the build
+shiplistFile=""        # set by findUcdShiplist - IDD shiplist created by the CreateIDDComponentVersion task
+testCounter=0          # counter of the executed test scenarios
+testSummary=""         # String to collect the overall test summary
+rc=0                   # Internal RC
 
-commandInterface=$1 #
-
-if [ -z "${commandInterface}" ]; then
-    ERRMSG=$PGM": [INFO] Command interface not specified. Ussing ssh configuruation".
-    echo $ERRMSG
-fi
-
-
-if [ -z "${dbbBuildRootDir}" ]; then
+if [ -z "${PIPELINE_WORKSPACE}" ]; then
     rc=12
-    ERRMSG=$PGM": [ERROR] dbbBuildRootDir not specified. Please review configuration. Exiting. rc="$rc
+    ERRMSG=$PGM": [ERROR] Environment variable PIPELINE_WORKSPACE is not set. Exiting. rc="$rc
     echo $ERRMSG
     exit $rc
 fi
 
-echo "$PGM: [INFO] Running test script using $commandInterface."
+if [ ! -d "${PIPELINE_WORKSPACE}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] Directory ${PIPELINE_WORKSPACE} (PIPELINE_WORKSPACE) does not exist. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
 
-# Function that submits the commands
+if [ -z "${DBB_HOME}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] Environment variable DBB_HOME is not set. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+# Determine the location of this script within the clone, and derive the paths of
+# the Common Backend Scripts, zBuilder and the application (<clone>/Templates/Common-Backend-Scripts/test)
+testScriptDir="$(cd "$(dirname "$0")" && pwd)"
+cloneRootDir="$(cd "${testScriptDir}/../../.." && pwd)"
+applicationSourceDir="${cloneRootDir}/zBuilder/${application}"
+
+# Temporarily activate the Common Backend Scripts and zBuilder (valid for this script and its children only)
+export PIPELINE_SCRIPTS="${cloneRootDir}/Templates/Common-Backend-Scripts"
+export PATH="${PIPELINE_SCRIPTS}:${DBB_HOME}/bin:${PATH}"
+export DBB_BUILD="${cloneRootDir}/zBuilder/build"
+
+if [ ! -f "${PIPELINE_SCRIPTS}/zBuilder.sh" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] zBuilder.sh not found in ${PIPELINE_SCRIPTS}. Is the test script located in a clone of this repository? Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+if [ ! -d "${DBB_BUILD}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] zBuilder directory ${DBB_BUILD} not found. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+if [ ! -d "${applicationSourceDir}" ]; then
+    rc=12
+    ERRMSG=$PGM": [ERROR] Application directory ${applicationSourceDir} not found. Exiting. rc="$rc
+    echo $ERRMSG
+    exit $rc
+fi
+
+echo "$PGM: [INFO] Running test script on z/OS UNIX System Services."
+echo "$PGM: [INFO]   PIPELINE_SCRIPTS=${PIPELINE_SCRIPTS}"
+echo "$PGM: [INFO]   DBB_BUILD=${DBB_BUILD}"
+echo "$PGM: [INFO]   PIPELINE_WORKSPACE=${PIPELINE_WORKSPACE}"
+echo "$PGM: [INFO]   Application=${applicationSourceDir}"
+
+# Function that runs the commands
 submitCmd() {
-    if [ "${commandInterface}" == "zowe" ]; then
-        echo "$PGM: [COMMAND] zowe zos-uss issue ssh \"${cmdStr}\""
-        zowe zos-uss issue ssh "${cmdStr}"
-    else
-        # Check configuration
-        if [ -z "${sshConnection}" ]; then
-            rc=12
-            ERRMSG=$PGM": [ERROR] SSH connection details not configured in test script. Exiting. rc="$rc
-            echo $ERRMSG
-        fi
-
-        if [ -z "${sshEnvironmentProfile}" ]; then
-            rc=12
-            ERRMSG=$PGM": [ERROR] SSH environment profiles not set. Required to run test script. Exiting. rc="$rc
-            echo $ERRMSG
-        fi
-
-        if [ $rc -eq 0 ]; then
-            echo "$PGM: [COMMAND] ssh $sshConnection \". $sshEnvironmentProfile && ${cmdStr}\""
-            ssh $sshConnection ". $sshEnvironmentProfile && ${cmdStr}"
-        fi
-    fi
+    echo "$PGM: [COMMAND] ${cmdStr}"
+    eval "${cmdStr}"
 }
 
-# Reset environment
-# deletes the build workspaces, drops DBB collections and DBB build results from Metadatastore
-resetWorkspace() {
-
-    echo "$PGM: [INFO] Reset workspace folder $dbbBuildRootDir."
-
-    # cleanup
-    cmdStr="rm -Rf $dbbBuildRootDir"
-    submitCmd
-
-    cmdStr="mkdir $dbbBuildRootDir"
-    submitCmd
-
-
-    echo "$PGM: Reset dbb collections in File Metadatastore."
-
-    cmdStr="dbb collection list --type file"
-    submitCmd
-
-    cmdStr="dbb collection delete MortgageApplication-hotfix/rel-1.0.0/myfix --type file"
-    submitCmd
-    cmdStr="dbb collection delete MortgageApplication-hotfix/rel-1.0.0/myfix-outputs --type file"
-    submitCmd
-    cmdStr="dbb collection delete MortgageApplication-feature/setmainbuildbranch --type file"
-    submitCmd
-    cmdStr="dbb collection delete MortgageApplication-feature/setmainbuildbranch-outputs --type file"
-    submitCmd
-
-    cmdStr="dbb collection delete MortgageApplication-epic/implementAI --type file"
-    submitCmd
-    cmdStr="dbb collection delete MortgageApplication-epic/implementAI-outputs --type file"
-    submitCmd
-
-    cmdStr="dbb build-group delete MortgageApplication-hotfix/rel-1.0.0/myfix --type file"
-    submitCmd
-    cmdStr="dbb build-group delete MortgageApplication-feature/setmainbuildbranch --type file"
-    submitCmd
-    cmdStr="dbb build-group delete MortgageApplication-epic/implementAI --type file"
-    submitCmd
-
-    cmdStr="dbb collection list --type file"
-    submitCmd
+# Computes a unique workspace id of a test scenario, based on a counter and a timestamp
+# e.g. MortApp/main/build-1-20261201-134015
+# Requires: branch
+setUniqueWorkspaceId() {
+    testCounter=$((testCounter + 1))
+    uniqueWorkspaceId="MortApp/${branch}/build-${testCounter}-$(date +"%Y%m%d-%H%M%S")"
 }
 
-# Clone step
-cloneApplicationRepository() {
-    cmdStr="gitClone.sh -w $dbbBuildRootDir/$uniqueWorkspaceId -r $repo -b $branch"
-    if [ "$executeClone" == "true" ]; then
+# Creates the build workspace and links the application of this repository into it
+prepareWorkspace() {
+
+    echo "$PGM: [INFO] Create workspace folder $PIPELINE_WORKSPACE/$uniqueWorkspaceId."
+
+    cmdStr="mkdir -p $PIPELINE_WORKSPACE/$uniqueWorkspaceId"
+    submitCmd
+    rc=$?
+
+    if [ $rc -eq 0 ]; then
+        cmdStr="ln -s ${applicationSourceDir} $PIPELINE_WORKSPACE/$uniqueWorkspaceId/${application}"
         submitCmd
-    else
-        echo "$PGM: [INFO] Git Clone skipped based on configuration."
+        rc=$?
     fi
+
+    return $rc
 }
 
-# InvokeBuild
+# Invoke the build
 runDBBBuild() {
-    cmdStr="zBuilder.sh -w $dbbBuildRootDir/$uniqueWorkspaceId -a ${application} -b $branch -l $verbose"
-    if [ ! -z "${pipelineType}" ]; then
-        cmdStr="${cmdStr} -p ${pipelineType}"
+    cmdStr="zBuilder.sh -w $PIPELINE_WORKSPACE/$uniqueWorkspaceId -a ${application} -b $branch -p ${pipelineType} -t '${buildTypeOverride}' $verbose"
+    if [ ! -z "${buildIdentifier}" ]; then
+        cmdStr="${cmdStr} -i ${buildIdentifier}"
     fi
-    if [ ! -z "${buildTypeOverride}" ]; then
-        cmdStr="${cmdStr} -t '${buildTypeOverride}'"
-    fi
-
-    if [ "$executeBuild" == "true" ]; then
-        # Capture the console output (it contains the 'Logs successfully stored at' message for pullLogs)
-        # and return the exit code of the build command, not the one of tee
-        submitCmd | tee buildOutput.txt
-        return ${PIPESTATUS[0]}
-    else
-        echo "$PGM: [INFO] Build skipped based on configuration."
-    fi
-
+    submitCmd
 }
 
-# a method to get unique ucd component version names ...
-setTimestamp() {
-    timestamp=$(date +"%Y-%m-%d_%H-%M-%S")
+# Locates the local package tar created by the zBuilder Package task.
+# zBuilder.sh copies the zBuilder logs, including the package, to <workspace>/logs
+# e.g. <workspace>/logs/packages/deployment/MortgageApplication-main-<buildIdentifier>-deploy.tar
+# The application folder is a link to the clone, whose logs folder keeps the packages of
+# previous runs. Therefore the tar file is selected by the build identifier of this run.
+# Requires: buildIdentifier
+# Sets: packageTar
+findPackageTar() {
+    packageTar=""
+    logsDir="$PIPELINE_WORKSPACE/$uniqueWorkspaceId/logs"
+
+    packageTar=$(find "${logsDir}/packages/deployment" -name "*${buildIdentifier}*.tar" 2>/dev/null | head -1)
+
+    if [ -z "${packageTar}" ]; then
+        echo "$PGM: [ERROR] No package tar file for build identifier ${buildIdentifier} found in ${logsDir}/packages/deployment. rc=8"
+        return 8
+    fi
+
+    echo "$PGM: [INFO] Found local package tar file ${packageTar}."
+    return 0
 }
 
-# Invoke UCD packaging script
-runUcdPackaging() {
-    # application name is also the UCD component name
-    # couple of comments / future feature of the script :
-    # - version name could be calculated in the backend script
-    # - artifactRepoConfig file could be calculated to a path from application-conf
-    cmdStr="ucdPackaging.sh -v $ucdVersionName.$timestamp -c $application -w $dbbBuildRootDir/$uniqueWorkspaceId  -b $branch -u http://acme.pipeline.org/$ucdVersionName -e $artifactRepoConfig"
-    if [ "$executeUcdPackaging" == "true" ]; then
+# Invoke wazideploy-generate.sh with the local package tar as input.
+# The build identifier (-I) and pipeline type (-P) are deliberately not passed,
+# so that wazideploy-generate.sh does not compute the package url in the artifact repository.
+runWaziDeployGenerate() {
+    cmdStr="mkdir -p $PIPELINE_WORKSPACE/$uniqueWorkspaceId/deployPkgDir"
+    submitCmd
+
+    cmdStr="wazideploy-generate.sh -w $PIPELINE_WORKSPACE/$uniqueWorkspaceId -a ${application} -i ${packageTar} -o applicationArchive.tar"
+    submitCmd
+}
+
+# Stages the zBuilder extension CreateIDDComponentVersion into DBB_BUILD, because the
+# yaml file is included by dbb-build.yaml and the groovy script is discovered in
+# $DBB_BUILD/groovy. The staged files are ignored by git (see root .gitignore).
+stageCreateIDDComponentVersion() {
+    extensionDir="${cloneRootDir}/zBuilder/extensions/CreateIDDComponentVersion"
+
+    cmdStr="mkdir -p ${DBB_BUILD}/groovy"
+    submitCmd
+    rc=$?
+
+    if [ $rc -eq 0 ]; then
+        cmdStr="cp ${extensionDir}/CreateIDDComponentVersion.yaml ${DBB_BUILD}/"
         submitCmd
-    else
-        echo "$PGM: [INFO] UCD Packaging skipped based on configuration."
+        rc=$?
     fi
-}
 
-# Run package build outputs script
-runPackageBuildOutputs() {
-
-    # application name is also the UCD component name
-    # couple of comments / future feature of the script :
-    # packageBuildOutputs.sh -w MortApp/main/build-1 -t rel-1.0.0.tar -a MortgageApplication -b feature/myCoolFeature -u -v rel-1.0.0.2023-09-21-xx.xx.xx
-    # TODO - do we want to compute the new release?
-    #      - do we want to read it from a properties file?
-    cmdStr="packageBuildOutputs.sh -w $dbbBuildRootDir/$uniqueWorkspaceId -a $application -t package.tar -b $branch -u -v $application.$timestamp"
-    if [ ! -z "${pipelineType}" ]; then
-        cmdStr="${cmdStr} -p ${pipelineType}"
-    fi
-    if [ "$executePackageBuildOutputs" == "true" ]; then
+    if [ $rc -eq 0 ]; then
+        cmdStr="cp ${extensionDir}/groovy/CreateIDDComponentVersion.groovy ${DBB_BUILD}/groovy/"
         submitCmd
-    else
-        echo "$PGM: [INFO] Package Build Outputs skipped based on configuration."
+        rc=$?
     fi
 
+    return $rc
 }
 
-# Request UCD Deployment
-# requires JAVA11
-runUcdDeployment() {
-    # some parameters could be better centrally managed (like -p process).
-    cmdStr="ucdDeploy.sh -a $application -p appDeployment -e Integration-Test -d $application:latest -k"
-    if [ "$executeUcdDeploy" == "true" ]; then
-        submitCmd
-    else
-        echo "$PGM: [INFO] UCD Deploy skipped based on configuration."
-    fi
-}
+# Locates the shiplist.xml created by the CreateIDDComponentVersion task.
+# zBuilder.sh copies the zBuilder logs to <workspace>/logs. The logs folder of the application
+# in the clone keeps the files of previous runs. Therefore only files newer than the marker file
+# created before the build are considered.
+# Requires: marker file $PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start
+# Sets: shiplistFile
+findUcdShiplist() {
+    shiplistFile=""
+    logsDir="$PIPELINE_WORKSPACE/$uniqueWorkspaceId/logs"
 
-# Prepare Logs
-pullLogs() {
-    if [ "$executePublishLogs" == "true" ]; then
+    shiplistFile=$(find "${logsDir}" -name "shiplist.xml" -newer "$PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start" 2>/dev/null | head -1)
 
-        # read logs from build output
-        logsTar=$(cat buildOutput.txt | grep "Logs successfully stored at " | awk -F "stored at " ' { print $2 }')
-
-        if [ ! -z "${logsTar}" ]; then
-            zowe zos-files download uss-file "$logsTar" -f ./logs/$uniqueWorkspaceId/logs.tar -b
-        else
-            rc=4
-            echo "[WARNING] Tar file containing the logs was not found. rc="$rc
-        fi
-    else
-        echo "$PGM: [INFO] Prepare Logs skipped based on configuration."
+    if [ -z "${shiplistFile}" ]; then
+        echo "$PGM: [ERROR] No shiplist.xml created by the build found in ${logsDir}. rc=8"
+        return 8
     fi
 
+    echo "$PGM: [INFO] Found IDD shiplist ${shiplistFile}."
+    return 0
 }
-
-# delete workspace
-deleteWorkspace(){
-    cmdStr="deleteWorkspace.sh -w $dbbBuildRootDir/$uniqueWorkspaceId"
-
-    if [ "$executeDeleteWorkspace" == "true" ]; then
-        submitCmd
-    else
-        echo "$PGM: [INFO] Workspace Cleanup skipped based on configuration."
-    fi
-
-}
-
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
-############# MortgageApplication
 
 #====================================================================================
-# Functions representing and controlling the various test scenarios
+# Test scenario
 #====================================================================================
 
-pipelineType=""
-
-############# MortgageApplication MortApp/build-1
 testMortgageApplication-Main-Bld-Build-0() {
     echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Bld-Build-0."
     # test configuration
     branch="main"
-    uniqueWorkspaceId="MortApp/${branch}/build-0"
     pipelineType="build"
-    buildTypeOverride="--fullBuild"
-    # set timestamp
-    setTimestamp
+    buildTypeOverride="full" # zBuilder lifecycle 'full' (see dbb-build.yaml)
+    setUniqueWorkspaceId
+
+    echo "Prepare Workspace"
+    echo "-------------"
+    prepareWorkspace
+    rc=$?
+    echo "rc=$rc"
 
     if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
+        echo "Perform Build"
         echo "-------------"
-        cloneApplicationRepository
+        runDBBBuild
         rc=$?
         echo "rc=$rc"
     fi
+}
+
+testMortgageApplication-Main-Pkg-Build-1() {
+    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Pkg-Build-1."
+    # test configuration
+    branch="main"
+    pipelineType="build"
+    buildTypeOverride="package" # zBuilder lifecycle 'package', local package tar without publishing (see dbb-build.yaml)
+    setUniqueWorkspaceId
+    buildIdentifier="${uniqueWorkspaceId##*/build-}" # counter and timestamp
+
+    echo "Prepare Workspace"
+    echo "-------------"
+    prepareWorkspace
+    rc=$?
+    echo "rc=$rc"
 
     if [ $rc -eq 0 ]; then
         echo "Perform Build"
@@ -338,623 +341,107 @@ testMortgageApplication-Main-Bld-Build-0() {
     fi
 
     if [ $rc -eq 0 ]; then
-        echo "Pull Logs"
+        echo "Locate local package tar"
         echo "-------------"
-        pullLogs
+        findPackageTar
         rc=$?
         echo "rc=$rc"
     fi
 
-    executeDeleteWorkspace="false"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
+    if [ $rc -eq 0 ]; then
+        echo "Generate Deployment Plan"
         echo "-------------"
-        deleteWorkspace
+        runWaziDeployGenerate
         rc=$?
         echo "rc=$rc"
     fi
 
     # reset
-    buildTypeOverride=""
-
+    buildIdentifier=""
 }
 
-############# MortgageApplication MortApp/build-1
-testMortgageApplication-Main-Bld-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Bld-Build-1."
+testMortgageApplication-Main-Ucd-Build-2() {
+    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Ucd-Build-2."
     # test configuration
     branch="main"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
     pipelineType="build"
-    verbose="-v"
-    ucdVersionName="${application}.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Run Deployment"
-        echo "-------------"
-        runUcdDeployment
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    #unset variables
-    verbose=""
-
-}
-
-testMortgageApplication-Main-Rel-Build-2() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Rel-Build-2."
-    ############# MortgageApplication MortApp/build-2
-    branch="main"
-    uniqueWorkspaceId="MortApp/${branch}/build-2"
-    pipelineType="release"
-    ucdVersionName="${application}.build-2"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-}
-
-testMortgageApplication-Main-Prev-Build-3() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Main-Prev-Build-3."
-    branch="main"
-    uniqueWorkspaceId="MortApp/${branch}/build-3"
-    pipelineType="preview"
-    #ucdVersionName="${application}.build-3"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    # no packaging because preview!
-
-    # if [ $rc -eq 0 ]; then
-    # echo "Package Build outputs"
-    # echo "-------------"
-    # runUcdPackaging
-    # rc=$?
-    # echo "rc=$rc"
-    # fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-}
-############# MortgageApplication release maintenance leg MortApp/build-3
-testMortgageApplication-Release-Rel100-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Release-Rel100-Build-1."
-    branch="release/rel-1.0.0"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
-    pipelineType=""
-    ucdVersionName="${application}.rel-1.0.0.fix-1.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-}
-
-############# MortgageApplication release maintenance leg MortApp/build-3
-testMortgageApplication-Hotfix-Release-Rel100-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Hotfix-Release-Rel100-Build-1."
-    branch="hotfix/rel-1.0.0/myfix"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
-    ucdVersionName="prelim_${application}.rel-1.0.0.myfix.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    # load logs even with RC=4 (Warning)
-    if [ $rc -eq 4 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    rc=0 #msg will be RC=4 because no files to be build
-}
-
-############# MortgageApplication contibution to the next release
-testMortgageApplication-Feature-Setmainbuildbranch-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Feature-Setmainbuildbranch-Build-1."
-    branch="feature/setmainbuildbranch"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
-    pipelineType=""
-    ucdVersionName="prelim_${application}.feature.setmainbuildbranch.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    # load logs even with RC=4 (Warning)
-    if [ $rc -eq 4 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    rc=0 #msg will be RC=4 because no files to be build
-
-}
-
-############# MortgageApplication contibution to the next release
-testMortgageApplication-Epic-implementAI-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Epic-implementAI-Build-1."
-    branch="epic/implementAI"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
-    ucdVersionName="prelim_${application}.epic.implementAI.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    # load logs even with RC=4 (Warning)
-    if [ $rc -eq 4 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-}
-
-############# MortgageApplication contibution to the next release
-testMortgageApplication-Epic-Feature-implementAI-Build-1() {
-    echo "$PGM: [TEST] Executing test scenario testMortgageApplication-Epic-Feature-implementAI-Build-1."
-    branch="feature/implementAI/myFeatureImpl"
-    uniqueWorkspaceId="MortApp/${branch}/build-1"
-    ucdVersionName="prelim_${application}.epic.implementAI.build-1"
-    # set timestamp
-    setTimestamp
-
-    if [ $rc -eq 0 ]; then
-        echo "cloneApplicationRepository"
-        echo "-------------"
-        cloneApplicationRepository
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Perform Build"
-        echo "-------------"
-        runDBBBuild
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - UCD Packaging"
-        echo "-------------"
-        runUcdPackaging
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    if [ $rc -eq 0 ]; then
-        echo "Package Step - PackageBuildOutputs"
-        echo "-------------"
-        runPackageBuildOutputs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    # load logs even with RC=4 (Warning)
-    if [ $rc -eq 4 ]; then
-        echo "Pull Logs"
-        echo "-------------"
-        pullLogs
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-    executeDeleteWorkspace="true"
-    if [ $rc -eq 0 ] ; then
-        echo "Delete Workspace"
-        echo "-------------"
-        deleteWorkspace
-        rc=$?
-        echo "rc=$rc"
-    fi
-
-}
-
-#====================================================================================
-# Functions representing and controlling the various test scenarios
-#====================================================================================
-
-if [ $rc -eq 0 ]; then
-    resetWorkspace
+    buildTypeOverride="ucd" # zBuilder lifecycle 'ucd', Package and CreateIDDComponentVersion (see dbb-build.yaml)
+    setUniqueWorkspaceId
+    buildIdentifier="${uniqueWorkspaceId##*/build-}" # counter and timestamp
+
+    echo "Prepare Workspace"
+    echo "-------------"
+    prepareWorkspace
     rc=$?
     echo "rc=$rc"
-fi
 
-# Main branch pipelines
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Main-Bld-Build-0
     if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Main-Bld-Build-0 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Main-Bld-Build-0 \t failed , rc=$rc\n"
-    fi
-fi
-
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Main-Bld-Build-1
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Main-Bld-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Main-Bld-Build-1 \t failed , rc=$rc\n"
-    fi
-fi
-
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Main-Rel-Build-2
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Main-Rel-Build-2 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Main-Rel-Build-2 \t failed , rc=$rc\n"
-    fi
-fi
-
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Main-Prev-Build-3
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Main-Prev-Build-3 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Main-Prev-Build-3 \t failed , rc=$rc\n"
-    fi
-fi
-
-# Feature branch pipeline
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Feature-Setmainbuildbranch-Build-1
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Feature-Setmainbuildbranch-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Feature-Setmainbuildbranch-Build-1 \t failed , rc=$rc\n"
-    fi
-fi
-
-# release maintenance pipeline
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Release-Rel100-Build-1
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Release-Rel100-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Release-Rel100-Build-1 \t failed , rc=$rc\n"
-    fi
-fi
-# feature branch for release maintenance
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Hotfix-Release-Rel100-Build-1
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Hotfix-Release-Rel100-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Hotfix-Release-Rel100-Build-1 \t failed , rc=$rc\n"
-    fi
-fi
-
-# epic branch
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Epic-implementAI-Build-1
-    if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Epic-implementAI-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Epic-implementAI-Build-1 \t failed , rc=$rc\n"
+        touch "$PIPELINE_WORKSPACE/$uniqueWorkspaceId/ucd.start"
+        sleep 1 # make sure the files of the build are newer than the marker file
+        echo "Perform Build"
+        echo "-------------"
+        runDBBBuild
+        rc=$?
+        echo "rc=$rc"
     fi
 
-fi
-
-# epic feature branch
-if [ $rc -eq 0 ]; then
-    testMortgageApplication-Epic-Feature-implementAI-Build-1
     if [ $rc -eq 0 ]; then
-        testSummary="${testSummary} testMortgageApplication-Epic-Feature-implementAI-Build-1 \t passed , rc=$rc\n"
-    else
-        testSummary="${testSummary} testMortgageApplication-Epic-Feature-implementAI-Build-1 \t failed , rc=$rc\n"
+        echo "Locate local package tar"
+        echo "-------------"
+        findPackageTar
+        rc=$?
+        echo "rc=$rc"
     fi
 
+    if [ $rc -eq 0 ]; then
+        echo "Locate IDD shiplist"
+        echo "-------------"
+        findUcdShiplist
+        rc=$?
+        echo "rc=$rc"
+    fi
+
+    # reset
+    buildIdentifier=""
+}
+
+# Runs a test scenario and adds the result to the test summary
+# $1 - name of the test scenario function
+runTest() {
+    $1
+    if [ $rc -eq 0 ]; then
+        testSummary="${testSummary} $1 \t passed , rc=$rc\n"
+    else
+        testSummary="${testSummary} $1 \t failed , rc=$rc\n"
+    fi
+}
+
+#====================================================================================
+# Execution of the test scenarios, stops after the first failed scenario
+#====================================================================================
+
+# dbb-build.yaml includes CreateIDDComponentVersion.yaml, so the extension is needed by all scenarios
+echo "Stage extension CreateIDDComponentVersion"
+echo "-------------"
+stageCreateIDDComponentVersion
+rc=$?
+echo "rc=$rc"
+
+if [ $rc -eq 0 ]; then
+    runTest testMortgageApplication-Main-Bld-Build-0
+fi
+
+if [ $rc -eq 0 ]; then
+    runTest testMortgageApplication-Main-Pkg-Build-1
+fi
+
+if [ $rc -eq 0 ]; then
+    runTest testMortgageApplication-Main-Ucd-Build-2
 fi
 
 # print test summary
 printf "Test Summary\n"
 printf "============\n"
 printf "$testSummary"
+
+exit $rc
